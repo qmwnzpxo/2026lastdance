@@ -1312,9 +1312,9 @@ Camera:
   m_NormalizedViewPortRect:
     serializedVersion: 2
     x: 0
-    y: 0
+    y: -0.5641026
     width: 1
-    height: 1
+    height: 2.1301775
   near clip plane: 0.1
   far clip plane: 5000
   field of view: 40
@@ -1470,7 +1470,7 @@ Transform:
   m_GameObject: {fileID: 815775040}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.3440001, z: 0}
+  m_LocalPosition: {x: 18.91, y: 1.3440001, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 1
   m_Children: []
@@ -20245,6 +20245,35 @@ MonoBehaviour:
   chargeBrakeDelay: 0.3
   chargeBrakeSlideTime: 0.25
   chargeBrakeDustPrefab: {fileID: 0}
+  chargeWarningEnabled: 1
+  chargeWarningColor: {r: 1, g: 0.15, b: 0.15, a: 0.4}
+  chargeWarningBlinkPerSecond: 4
+  chargeHitUsesBody: 1
+  stompHitUsesBody: 1
+  stompForwardRange: 3
+  chargeMaxDistance: 15
+  chargeDustColor: {r: 0.55, g: 0.5, b: 0.42, a: 0.85}
+  chargeWallShakeSeconds: 0.3
+  chargeWallShakeMagnitude: 0.45
+  useCodeChargeFx: 1
+  chargeAfterimageInterval: 0.04
+  chargeAfterimageLifetime: 0.25
+  chargeAfterimageColorStart: {r: 1, g: 0.6, b: 0.2, a: 0.65}
+  chargeAfterimageColorEnd: {r: 1, g: 0.15, b: 0.1, a: 0.35}
+  chargeSpeedLineColor: {r: 1, g: 1, b: 1, a: 0.55}
+  chargeBowWaveColor: {r: 1, g: 0.85, b: 0.6, a: 0.8}
+  chargeIgnitionColor: {r: 1, g: 0.7, b: 0.25, a: 1}
+  chargeIgnitionShake: 0.15
+  stompWarningEnabled: 1
+  stompWarningColor: {r: 1, g: 0.5, b: 0.1, a: 0.4}
+  stompWarningBlinkPerSecond: 3
+  stompHitStopSeconds: 0.05
+  stompDustColor: {r: 0.55, g: 0.5, b: 0.42, a: 0.95}
+  stompDebrisColor: {r: 0.35, g: 0.3, b: 0.27, a: 1}
+  stompFlashColor: {r: 1, g: 0.9, b: 0.6, a: 0.9}
+  howitzerFireShakeSeconds: 0.08
+  howitzerFireShakeMagnitude: 0.12
+  howitzerAirBurstMarkerColor: {r: 0.35, g: 0.95, b: 1, a: 1}
   droneSpawnAnticipationTime: 0.4
   dronePatternA_Count: 10
   droneAimDuration: 0.5
@@ -20414,6 +20443,12 @@ MonoBehaviour:
   droneRiseSpeed: 10
   droneSpawnAnticipationTime: 0.4
   maxDroneCount: 2
+  _useIntroCutscene: 1
+  _introTitle: "\uD310\uD0C0\uC2A4\uD2F1 \uBCA0\uC774\uBE44"
+  _introSubtitle: "CHAPTER 1  \xB7  BOSS"
+  _introTitleFont: {fileID: 0}
+  _introFallHeight: 18
+  _introShadowWidth: 7
   _useFlowV2: 1
   _flowDriver: {fileID: 1766646324}
 --- !u!212 &1766646318
@@ -21423,7 +21458,7 @@ Transform:
   m_GameObject: {fileID: 2018734652}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.3440001, z: 0}
+  m_LocalPosition: {x: 18.91, y: 1.3440001, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -21743,7 +21778,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 244544623173344442, guid: 5822f97eade448a4991884bc1c050148, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -6.91
+      value: 12
       objectReference: {fileID: 0}
     - target: {fileID: 244544623173344442, guid: 5822f97eade448a4991884bc1c050148, type: 3}
       propertyPath: m_LocalPosition.y
