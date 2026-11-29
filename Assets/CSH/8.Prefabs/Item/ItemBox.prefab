@@ -102,8 +102,8 @@ MonoBehaviour:
     prefab: {fileID: 5185132864317028418, guid: a289732e5491c084c99a41b87f349aad, type: 3}
     weight: 0.5
   - type: 1
-    prefab: {fileID: 5185132864317028418, guid: a289732e5491c084c99a41b87f349aad, type: 3}
-    weight: 2
+    prefab: {fileID: 5185132864317028418, guid: a8f1396e9e20e6f48a367fc384cf52da, type: 3}
+    weight: 3
   _chipPrefabs:
   - chip: 1
     prefab: {fileID: 5185132864317028418, guid: a8f1396e9e20e6f48a367fc384cf52da, type: 3}

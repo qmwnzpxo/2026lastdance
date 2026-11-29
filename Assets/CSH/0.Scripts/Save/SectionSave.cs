@@ -10,6 +10,7 @@ using UnityEngine.SceneManagement;
 ///   - 구역 순서  = 구역 SpawnPoint의 x 오름차순
 ///   - 저장      : 플레이어가 구역 SpawnPoint를 오른쪽으로 지나가면 그 구역 + 플레이어 상태(HP·게이지·섬광탄·칩)를
 ///                 save.json에 저장 (앞으로만 갱신). 새 챕터 씬에 들어오면 (그 씬, 시작 위치, 시작 상태)로 저장
+///   - 넘겨받기  : 챕터 씬을 떠날 때 CarryOver()로 담은 상태를 다음 챕터 씬의 시작 상태로 적용 (ChapterJump가 호출)
 ///   - 불러오기  : 챕터 씬이 열릴 때 같은 씬의 저장이 있으면
 ///                 1) 저장 구역 SpawnPoint로 이동 + 플레이어 상태 복원
 ///                 2) 저장 구역보다 앞의 구역 전부: 적·락다운 제거
@@ -59,6 +60,21 @@ public static class SectionSave
         return true;
     }
 
+    /// <summary>
+    /// 챕터 씬을 떠나기 직전에 호출. 현재 플레이어 상태를 담아 두면 다음에 들어가는 챕터 씬(예: 컷씬 뒤 보스 씬)에서 이어받는다.
+    /// 챕터 씬이 아니면(컷씬의 플레이어 등) 아무것도 하지 않아, 앞서 담아 둔 상태가 유지된다.
+    /// </summary>
+    public static void CarryOver()
+    {
+        var tracker = Object.FindFirstObjectByType<SectionSaveTracker>();
+        if (tracker == null || tracker.Player == null) return;
+
+        var mgr = SaveManager.GetOrCreate();
+        var data = mgr.Load();
+        data.carriedPlayer = tracker.Player.CaptureSectionState();
+        mgr.Save(data);
+    }
+
     /// <summary>구역 저장만 지운다 (스탯·카르마 등 다른 저장 데이터는 유지).</summary>
     public static void Clear()
     {
@@ -67,6 +83,7 @@ public static class SectionSave
         data.sectionScene = "";
         data.sectionName = "";
         data.sectionPlayer = new SectionPlayerState();
+        data.carriedPlayer = new SectionPlayerState();
         mgr.Save(data);
         Debug.Log("[SectionSave] 구역 저장 초기화");
     }
@@ -113,10 +130,21 @@ public static class SectionSave
             }
             // 저장 시점의 HP·게이지·칩 복원 (PlayerState.Awake의 InitState 이후라 덮어쓰기 안전)
             player.RestoreSectionState(data.sectionPlayer);
+
+            // 넘겨받기 전에 이어하기로 돌아온 경우: 남아 있는 상태는 버림
+            if (data.carriedPlayer.valid)
+            {
+                data.carriedPlayer = new SectionPlayerState();
+                mgr.Save(data);
+            }
         }
         else
         {
-            // 새 챕터 씬 진입 → 이 씬 시작 위치 + 시작 상태로 저장
+            // 새 챕터 씬 진입 → 이전 챕터 씬에서 넘겨준 상태가 있으면 적용 (valid가 아니면 아무것도 안 함)
+            player.RestoreSectionState(data.carriedPlayer);
+            data.carriedPlayer = new SectionPlayerState();
+
+            // 이 씬 시작 위치 + 시작 상태로 저장
             data.sectionScene = scene.name;
             data.sectionName = "";
             data.sectionPlayer = player.CaptureSectionState();
@@ -228,6 +256,8 @@ public class SectionSaveTracker : MonoBehaviour
     private List<SectionSave.Section> _sections;
     private PlayerState _player;
     private int _current; // 마지막으로 저장된 구역 순서 (-1 = 시작 위치)
+
+    internal PlayerState Player => _player;
 
     internal void Init(string sceneName, List<SectionSave.Section> sections, PlayerState player, int startIndex)
     {

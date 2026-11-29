@@ -12,6 +12,7 @@ public class SaveData
     public string sectionScene = "";  // 마지막으로 저장된 챕터 씬 이름. 비어 있으면 저장 없음
     public string sectionName = "";   // 그 씬의 구역 오브젝트 이름 (SpawnPoint의 부모, 예: "1-3-L"). 비어 있으면 씬 시작 위치
     public SectionPlayerState sectionPlayer = new SectionPlayerState(); // 구역 저장 시점의 플레이어 상태
+    public SectionPlayerState carriedPlayer = new SectionPlayerState(); // 다음 챕터 씬으로 넘겨줄 상태 (valid일 때만)
 
     // ── 기본 스탯 ────────────────────────
     public float baseMaxHP = 100f;

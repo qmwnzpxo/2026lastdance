@@ -31,6 +31,28 @@ public class PlayerMove : MonoBehaviour
     [SerializeField] private Vector2 groundCheckSize = new Vector2(0.44f, 0.1f);
     [SerializeField] private Vector2 ceilingCheckSize = new Vector2(0.44f, 0.1f);
 
+    [Tooltip("발판에서 벗어난 뒤에도 점프를 허용하는 시간(초)")]
+    [SerializeField] private float coyoteTime = 0.1f;
+    private float _coyoteCounter;
+    private float _jumpGroundLock;  // 점프 직후 아직 남아 있는 바닥 판정을 무시하는 시간
+    private bool _inJump;           // 점프해서 떠 있는 중 (정점 중력 완화용)
+
+    // ── 좌우 가감속 ──────────────────────────
+    [Header("좌우 가감속 (0 → 최고 속도, 최고 속도 → 0에 걸리는 초. 0이면 즉시)")]
+    [SerializeField] private float groundAccelTime = 0.2f;
+    [SerializeField] private float groundDecelTime = 0.05f;
+    [SerializeField] private float airAccelTime = 0.25f;
+    [SerializeField] private float airDecelTime = 0.15f;
+    private float _velocityScale = 1f; // 마지막으로 속도를 쓸 때의 플레이어 시간 배율
+
+    // ── 낙하 ─────────────────────────────────
+    [Header("낙하")]
+    [SerializeField] private float maxFallSpeed = 15f;
+    [Tooltip("점프 중 상하 속도가 이 값보다 작으면 정점으로 판정")]
+    [SerializeField] private float apexSpeedThreshold = 1.5f;
+    [Tooltip("정점에서의 중력 배율 (1 = 완화 없음)")]
+    [SerializeField, Range(0f, 1f)] private float apexGravityMultiplier = 0.5f;
+
     // ── 벽타기 ───────────────────────────────
     [Header("벽타기")]
     [SerializeField] private Transform wallCheck;
@@ -104,7 +126,15 @@ public class PlayerMove : MonoBehaviour
     public Transform SpriteTransform => spriteTransform;
     private bool _dashJustStopped;
 
-    void OnDashStopped() => _dashJustStopped = true;
+    void OnDashStopped()
+    {
+        _dashJustStopped = true;
+        // 대시는 한 물리 프레임에 끝날 수 있어, 땅에서 쌓인 코요테 시간을 여기서 비움 (대시 후 공중 점프 방지)
+        _coyoteCounter = 0f;
+        _inJump = false;
+    }
+
+    private bool _runToggled; // 토글 방식 달리기가 켜져 있는지
 
     // ────────────────────────────────────────
     #region Unity 생명주기
@@ -147,7 +177,7 @@ public class PlayerMove : MonoBehaviour
     {
         if (UpdateDialogueState()) return;
 
-        moveInput = Input.GetAxis("Horizontal");
+        moveInput = Input.GetAxisRaw("Horizontal"); // 가감속은 ApplyMovement에서 처리
         verticalInput = Input.GetAxisRaw("Vertical");
 
         CheckGround();
@@ -162,6 +192,9 @@ public class PlayerMove : MonoBehaviour
             moveInput = 0f;
             verticalInput = 0f;
             state.isPowerRun = false;
+            _runToggled = false;
+            _coyoteCounter = 0f;
+            _inJump = false;
             return;
         }
 
@@ -169,6 +202,7 @@ public class PlayerMove : MonoBehaviour
         HandleCeilingAttach();
         HandleWallGrabInput();
         HandleWallSlide();
+        UpdateCoyoteTime();
         HandleJump();
         HandleClimbEdge();
         HandleGetDamage();
@@ -239,6 +273,9 @@ public class PlayerMove : MonoBehaviour
         moveInput = 0f;
         verticalInput = 0f;
         state.isPowerRun = false;
+        _runToggled = false;
+        _coyoteCounter = 0f;
+        _inJump = false;
 
         // 물리 초기화 (벽등반·벽타기 상태와 중력은 유지)
         rb.linearVelocity = Vector2.zero;
@@ -303,15 +340,69 @@ public class PlayerMove : MonoBehaviour
         bool blockedByWall = (state.isTouchingLWall || state.isTouchingRWall)
                              && !state.isGrounded && !state.isOnCeiling;
         float scale = CustomTimeManager.Instance.PlayerTimeScale;
-        float xMove = blockedByWall ? 0f : moveInput * moveSpeed * scale;
-        float yMove = rb.linearVelocity.y < 0 ?
-              rb.linearVelocity.y - CustomTime.ScaledFixedDeltaTime(state.category) * 10 
-            : rb.linearVelocity.y;
-        rb.linearVelocity = new Vector2(xMove * (state.isPowerRun ? RunSpeed : 1f), yMove);
+        float xMove = blockedByWall ? 0f : NextHorizontalSpeed() * scale;
+        _velocityScale = scale;
+        rb.linearVelocity = new Vector2(xMove, NextVerticalSpeed());
+    }
+
+    // 현재 속도에서 목표 속도로 가감속한 값 (시간 배율 적용 전)
+    float NextHorizontalSpeed()
+    {
+        float target = moveInput * moveSpeed * (state.isPowerRun ? RunSpeed : 1f);
+        // 실제 속도에서 이어받아야 대시·벽점프·벽 충돌 결과가 반영됨
+        float current = _velocityScale > 0.0001f ? rb.linearVelocity.x / _velocityScale : 0f;
+
+        // 방향 전환은 기존 입력축(snap)처럼 0에서 다시 가속
+        if (target * current < 0f) current = 0f;
+
+        bool grounded = state.isGrounded || state.isOnCeiling;
+        bool accelerating = Mathf.Abs(target) > Mathf.Abs(current);
+        float time = accelerating
+            ? (grounded ? groundAccelTime : airAccelTime)
+            : (grounded ? groundDecelTime : airDecelTime);
+        if (time <= 0f) return target;
+
+        float reference = Mathf.Max(moveSpeed, Mathf.Abs(target), Mathf.Abs(current));
+        return Mathf.MoveTowards(current, target,
+            reference / time * CustomTime.ScaledFixedDeltaTime(state.category));
+    }
+
+    // 낙하 가속, 점프 정점 중력 완화, 최대 낙하 속도
+    float NextVerticalSpeed()
+    {
+        float y = rb.linearVelocity.y;
+        bool airborne = !state.isGrounded && !state.isOnCeiling && !state.isWallSliding && !IsBlueFalling;
+
+        if (airborne && _inJump && Mathf.Abs(y) < apexSpeedThreshold)
+        {
+            // 중력은 물리 엔진이 적용하므로 줄일 만큼만 되돌려 줌
+            // (gravityScale은 HandleWallSlide가 매 프레임 복원하므로 직접 바꾸지 않음)
+            y -= Physics2D.gravity.y * rb.gravityScale * (1f - apexGravityMultiplier) * Time.fixedDeltaTime;
+        }
+        else if (y < 0f)
+        {
+            y -= CustomTime.ScaledFixedDeltaTime(state.category) * 10;
+        }
+
+        return airborne ? Mathf.Max(y, -maxFallSpeed) : y;
     }
     void HandlePowerRun()
     {
-        state.isPowerRun = Input.GetKey(KeyCode.LeftShift) && (moveInput != 0 || verticalInput != 0) && !state.isExhausted;
+        bool wantsRun;
+        if (RunSettings.ToggleRun)
+        {
+            // 토글: Shift를 누를 때마다 전환. 멈춰도 유지되고, 탈진·사망 시 해제
+            if (Input.GetKeyDown(KeyCode.LeftShift)) _runToggled = !_runToggled;
+            if (state.isExhausted || state.isDead) _runToggled = false;
+            wantsRun = _runToggled;
+        }
+        else
+        {
+            // 홀드: Shift를 누르는 동안만
+            _runToggled = false;
+            wantsRun = Input.GetKey(KeyCode.LeftShift);
+        }
+        state.isPowerRun = wantsRun && (moveInput != 0 || verticalInput != 0) && !state.isExhausted;
     }
 
     void ApplyWallSlide()
@@ -529,6 +620,21 @@ public class PlayerMove : MonoBehaviour
     // ────────────────────────────────────────
     #region 점프
 
+    void UpdateCoyoteTime()
+    {
+        float dt = CustomTime.ScaledDeltaTime(state.category);
+        if (_jumpGroundLock > 0f) _jumpGroundLock -= dt;
+
+        bool grounded = state.isGrounded && _jumpGroundLock <= 0f;
+        bool otherState = state.isDashing || IsBlueFalling || state.isOnCeiling || state.isWallSliding;
+
+        if (grounded || otherState) _inJump = false;
+
+        if (otherState) _coyoteCounter = 0f;
+        else if (grounded) _coyoteCounter = coyoteTime;
+        else if (_coyoteCounter > 0f) _coyoteCounter -= dt;
+    }
+
     void HandleJump()
     {
         // 파랑 칩 내려찍기(스페이스)와 키가 겹치므로 낙하 중에는 점프 무시
@@ -542,9 +648,12 @@ public class PlayerMove : MonoBehaviour
             return;
         }
 
-        if (state.isGrounded)
+        if (state.isGrounded || _coyoteCounter > 0f)
         {
             rb.linearVelocity = new Vector2(rb.linearVelocity.x, jumpForce);
+            _coyoteCounter = 0f;
+            _jumpGroundLock = 0.1f;
+            _inJump = true;
         }
         else if (state.isWallSliding && wallJumpCounter <= 0f)
         {
@@ -552,6 +661,7 @@ public class PlayerMove : MonoBehaviour
             rb.linearVelocity = new Vector2(
                 wallJumpDirection * wallJumpForceX, wallJumpForceY);
             state.isWallJumping = true;
+            _inJump = true;
 
             wallJumpCts?.Cancel();
             wallJumpCts = new CancellationTokenSource();

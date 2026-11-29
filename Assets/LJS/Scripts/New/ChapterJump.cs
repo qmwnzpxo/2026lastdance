@@ -89,6 +89,8 @@ public class ChapterJump : MonoBehaviour
 
         if (clearSectionSave)
             SectionSave.Clear();
+        else
+            SectionSave.CarryOver(); // 챕터 씬에서 나가는 경우에만 플레이어 상태를 다음 챕터 씬으로 넘김
 
         if (useLoadingScene)
         {
