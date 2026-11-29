@@ -84,6 +84,16 @@ public class BossController : MonoBehaviour, IDamageable
     [Tooltip("무적 중 깜빡임 횟수")]
     [SerializeField] private int hitFlashCount = 3;
 
+    [Header("v2 피격 연출 (T35)")]
+    [Tooltip("v2: 피격 히트스톱(초). spec: boss.md 5장 Hit 0.05초. 플레이어 공격 히트스톱과 겹치면 긴 쪽 유지")]
+    [SerializeField] private float _hitStopSeconds = 0.05f;
+    [Tooltip("v2: 점멸의 '꺼짐' 대신 쓸 흰색 머티리얼. 비우면 GUI/Text Shader 로 흰 실루엣을 만든다. spec: boss.md 5장 Hit 흰색 번쩍임")]
+    [SerializeField] private Material _hitWhiteMaterial;
+
+    private Material _runtimeHitWhiteMaterial;
+    private Material[] _hitOriginalMaterials;
+    private bool _isHitWhite;
+
     [Header("오디오 설정")]
     [Tooltip("배틀 BGM 재생용 AudioSource (지정 안할 시 자동 검색)")]
     [SerializeField] private AudioSource audioSource;
@@ -1357,6 +1367,10 @@ public class BossController : MonoBehaviour, IDamageable
         currentHP -= damage;
         Damaged?.Invoke(rawDamage);
 
+        // v2: 피격 히트스톱 (World 채널 정지 + HitstopManager 위임, 긴 쪽 유지). spec: boss.md 5장 Hit (T35)
+        if (_isFlowV2Active && _hitStopSeconds > 0f)
+            UnMachine.Core.GameClock.HitStop(_hitStopSeconds);
+
         // DamageHandler HP 동기화 — OnHPChanged 이벤트를 통해 HP UI 갱신
         if (damageHandler != null)
             damageHandler.SetHP(currentHP / maxHP);
@@ -1437,9 +1451,9 @@ public class BossController : MonoBehaviour, IDamageable
 
         for (int i = 0; i < hitFlashCount; i++)
         {
-            SetSpritesVisible(false);
+            SetHitBlink(true);
             yield return new WaitForSeconds(flashInterval);
-            SetSpritesVisible(true);
+            SetHitBlink(false);
             yield return new WaitForSeconds(flashInterval);
         }
 
@@ -1460,6 +1474,7 @@ public class BossController : MonoBehaviour, IDamageable
         }
         _isInvincible = false;
         SetSpritesVisible(true);
+        SetSpritesWhite(false);
     }
 
     /// <summary>
@@ -1472,6 +1487,77 @@ public class BossController : MonoBehaviour, IDamageable
             if (sr != null) sr.enabled = visible;
     }
 
+    /// <summary>
+    /// 피격 점멸 한 칸. 레거시 = 숨김/보임, v2 = 흰색/원래 (스프라이트가 꺼져 있으면 흰색이 안 보이므로 숨기지 않는다, T35).
+    /// </summary>
+    private void SetHitBlink(bool isOff)
+    {
+        if (_isFlowV2Active && GetHitWhiteMaterial() != null)
+            SetSpritesWhite(isOff);
+        else
+            SetSpritesVisible(!isOff);
+    }
+
+    /// <summary>흰 실루엣 머티리얼로 바꾸거나 원래 머티리얼로 되돌린다. 색(예고 틴트)은 건드리지 않는다.</summary>
+    private void SetSpritesWhite(bool white)
+    {
+        if (white == _isHitWhite || hitFlashSprites == null)
+            return;
+
+        Material whiteMaterial = GetHitWhiteMaterial();
+        if (white && whiteMaterial == null)
+            return;
+
+        if (white)
+        {
+            if (_hitOriginalMaterials == null || _hitOriginalMaterials.Length != hitFlashSprites.Length)
+                _hitOriginalMaterials = new Material[hitFlashSprites.Length];
+
+            for (int i = 0; i < hitFlashSprites.Length; i++)
+            {
+                SpriteRenderer sr = hitFlashSprites[i];
+                if (sr == null) continue;
+                _hitOriginalMaterials[i] = sr.sharedMaterial;
+                sr.sharedMaterial = whiteMaterial;
+            }
+        }
+        else if (_hitOriginalMaterials != null)
+        {
+            for (int i = 0; i < hitFlashSprites.Length && i < _hitOriginalMaterials.Length; i++)
+            {
+                SpriteRenderer sr = hitFlashSprites[i];
+                if (sr != null && _hitOriginalMaterials[i] != null)
+                    sr.sharedMaterial = _hitOriginalMaterials[i];
+            }
+        }
+
+        _isHitWhite = white;
+    }
+
+    /// <summary>지정 머티리얼 → 없으면 GUI/Text Shader 흰색 (스프라이트 알파만 쓰는 단색 = 흰 실루엣). 셰이더가 없으면 null.</summary>
+    private Material GetHitWhiteMaterial()
+    {
+        if (_hitWhiteMaterial != null)
+            return _hitWhiteMaterial;
+
+        if (_runtimeHitWhiteMaterial == null)
+        {
+            Shader shader = Shader.Find("GUI/Text Shader");
+            if (shader == null)
+                return null;
+
+            _runtimeHitWhiteMaterial = new Material(shader) { color = Color.white };
+        }
+
+        return _runtimeHitWhiteMaterial;
+    }
+
+    private void OnDestroy()
+    {
+        if (_runtimeHitWhiteMaterial != null)
+            Destroy(_runtimeHitWhiteMaterial);
+    }
+
     private IEnumerator PhaseTransitionEffect()
     {
         if (phaseTransitionEffect != null)
@@ -1479,6 +1565,7 @@ public class BossController : MonoBehaviour, IDamageable
             GameObject fx = Instantiate(phaseTransitionEffect, transform.position, Quaternion.identity);
             
             // 카메라 자식으로 들어가되 월드 Z가 0.16f로 유지되도록 카메라 Z 기반 fallbackDistance 동적 계산
+            // ★ [현민(LHM) 작업 · 외부 스크립트] Hovl/HS_ScreenEffect(외부 에셋) 설정값을 바꿔 사용 — 에셋 스크립트 수정 없음 (프리팹 파티클 크기가 화면 비율로 바뀌는 건 에셋 자체 동작)
             Hovl.HS_ScreenEffect hsEffect = fx.GetComponent<Hovl.HS_ScreenEffect>();
             if (hsEffect != null)
             {
@@ -1661,6 +1748,7 @@ public class BossController : MonoBehaviour, IDamageable
         GameObject fx = Instantiate(phaseTransitionEffect, transform.position, Quaternion.identity);
 
         // 카메라 자식으로 들어가되 월드 Z가 0.16f로 유지되도록 카메라 Z 기반 fallbackDistance 동적 계산
+        // ★ [현민(LHM) 작업 · 외부 스크립트] Hovl/HS_ScreenEffect(외부 에셋) 설정값을 바꿔 사용 — 에셋 스크립트 수정 없음
         Hovl.HS_ScreenEffect hsEffect = fx.GetComponent<Hovl.HS_ScreenEffect>();
         if (hsEffect != null)
         {

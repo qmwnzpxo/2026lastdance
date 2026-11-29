@@ -47,6 +47,7 @@
 | 12 | T23 🎮 | 원안 (회수 누락 = 눈에 보이는 버그) | 원안 |
 
 **에디터 (현민, 묶어서)**: T36 ✂️(Animator 8~12 생략 가능 — Config 에셋·Driver 연결·토글 On만) → T67 ✂️(그로기 바 UI만) → T54 ✂️(P1 애니·그림자·충격파 프리팹·JumpSlamConfig 에셋만) → T59(증기·경고음) → T24 ✂️(최종 플레이: 1P → 그로기 → 2P(콤보) → 사망, 레이저 벽·QTE 항목 제외)
+> **2026-11-30 마감 정리:** T36 ✂️·T67 ✂️ = Chapter_1_Boss 에 툴로 적용·저장 완료 (Claude batchmode, 현민 승인). T59 = 임시 증기·비프음(코드 생성)으로 대체, 에셋 생기면 교체. T54 = JumpSlamConfig_Chapter_1_Boss 방 값 자동 측정 완료, 애니·프리팹은 선택. T24 = 자동 플레이 순회 실패 0 (사람 플레이 확인은 현민).
 
 **시간이 모자랄 때 다음으로 자를 순서**: T57(C1·C4, 레거시 수정 필요) → T58 → T34 → T56 → T55. 콤보를 전부 자르면 2P 차별화 = 휴식 0.8 + P6 + 붉은 틴트.
 
@@ -56,11 +57,11 @@
 |---|---|---|
 | T41·T42·T43·T44·T47·T48·T50 | P2~P6 새로 작성 + 타임라인·돌진 모델 | 레거시 패턴이 이미 동작 (Bridge). 돌진 벽 스턴도 레거시에 있음 |
 | T49 | P5 패링 반사 | 패링 미구현 (원래 ⛔) |
-| T51·T52·T53 | 패턴 연출 | 레거시 패턴에 기존 이펙트 있음 |
+| T51·T52·T53 | 패턴 연출 | 레거시 패턴에 기존 이펙트 있음 (**T51 의 P1 착지 연출만 2026-11-29 되살림**) |
 | T62 | 포탄 일섬 베기 | 일섬 마스크 확인 필요 + 그로기 출처 단순화 |
 | T64·T65·T66 | 낙섬 QTE 바·연결·Perfect 컷인 | 결정타 = 그로기만 (현민 결정) |
 | T70 | 피해 출처 전달 (CSH 수정) | 출처 구분 불필요 → CSH 수정 없음 |
-| T35 | 피격 흰색 + 히트스톱 | 기존 피격 점멸 유지 |
+| T35 | 피격 흰색 + 히트스톱 | 기존 피격 점멸 유지 (**2026-11-29 되살림**: v2 점멸의 꺼짐 → 흰색) |
 | T40 | 눈 오버레이 프리팹 | T39 축소로 불필요 |
 | T3·T4·T14·T15·T20 | 2P 레이저 벽 (Director 포함) | 코드가 하나도 없어 전부 새 작업 + 벽 판정 검증 필요 |
 | T21 | 체력바 자물쇠 v2 | 기존 표시 유지 |
@@ -137,7 +138,7 @@
 | T32 | 어댑터 | Resting 걷기: 플레이어 쪽으로 걷기(속도 3, 1.5 Unit 이내 정지), 방향 전환, World dt 사용. 걷기 값은 `BossFlowConfig` | Resting 중 보스가 플레이어 쪽으로 걷다가 가까우면 멈춤(떨림 없음), F2 히트스톱 중 멈춤 | 걷기 애니(runboost 0.5배속, T54) | T31 | 4장 걷기 3, 5장 Resting | Gimmick/BossLocomotion.cs, Gimmick/BossFlowDriver.cs(+) | 🎮 |
 | T33 | 어댑터 | PhaseTransition 상태 연결 (토글 On): 50% 최초 하회 → `RequestPhaseTransition`(Groggy면 보류) → 진입 시 패턴 CTS 취소·`ForceStopAllPatterns`·발사체 회수·완전 무적(`ComputeInvulnerable` 에 추가 → `InvulnerableChanged` true) → Config 시간 뒤 2P Idle + `PhaseChanged(2)`. F1 디버그도 같은 경로 〔임시값: 상태명〕 | HP 249 → 라벨 PhaseTransition, 그동안 피해 0·발사체 전부 사라짐, 끝나면 2P 루프(휴식 0.8). Groggy 중 하회 → Groggy 끝난 뒤 전환. 전환은 1회만 | 역재생·틴트(T34) | T22·T31 | 5장, 8장 전환 1~4, 17장 #13·#14 | New/BossController.cs, Gimmick/BossFlowDriver.cs | 🎮 |
 | T34 | 연출 | 전환 연출: lending 역재생, 증기 분출, **붉은 틴트를 2P 동안 유지**, 화면 흔들림 호출 | 전환 시 역재생·증기·흔들림 1회, 이후 2P 내내 붉은 틴트, 눈은 예고 때만 색 | 포효 스프라이트(13장) | T33 | 8장 2~3, 9장 | Gimmick/BossPhaseTransitionView.cs | 🎮 |
-| T35 | 연출 | 피격: 흰색 번쩍임 + `GameClock.HitStop(0.05)` (Config). 기존 피격 점멸이 있으면 유지하고 히트스톱만 추가 | 피격마다 흰색 번쩍 + 짧은 정지, 연타해도 정지가 길어지지 않음 | 패턴별 히트스톱(T51) | T28·T31 | 5장 Hit | Gimmick/BossHitFeedback.cs | 🗑 |
+| T35 | 연출 | 피격: 흰색 번쩍임 + `GameClock.HitStop(0.05)` (Config). 기존 피격 점멸이 있으면 유지하고 히트스톱만 추가 | 피격마다 흰색 번쩍 + 짧은 정지, 연타해도 정지가 길어지지 않음 | 패턴별 히트스톱(T51) | T28·T31 | 5장 Hit | Gimmick/BossHitFeedback.cs | 🎮 (2026-11-29 현민 승인, 되살림) |
 | T36 | 에디터 | Animator State 8~12 상태·전이, `BossFlowConfig` 에셋, Test_Boss 보스에 Driver·View 연결·`useFlowV2` On | 현민 플레이: T31~T35 완료 기준 재확인 | — | T31~T35 | — | (현민) | ✂️ |
 
 #### B-2. 패턴 선택기 + 예고
@@ -163,7 +164,7 @@
 | T48 | 어댑터 | **P5 포드 직사 (회피 + 반격 버전)** `PodShotPattern` + Config: 포드 앞으로 0.4초 정지 → 3발 0.2초 간격 조준(피해 3, 속도 14, 기존 총알 풀), 2P 5발, 직후 Punishable 0.6초 〔임시값: 패링 없는 버전〕 | 0.4초 정지 후 3발이 발사 순간 플레이어 위치로, F1 후 5발, 끝나고 Punishable 0.6초 | 패링(T49) | T38 | 6장 P5, 17장 #1 | Gimmick/Pattern/PodShotPattern.cs, Gimmick/Pattern/PodShotConfig.cs | 🗑 |
 | T49 | 어댑터 | ⏳ **P5 패링 반사** (분리): 패링 → 반사탄이 보스에게(피해 10, 그로기 +15), 2P 마지막 1발 빨간 탄(패링 불가, 탄 색으로 구분) | 패링 성공 시 탄이 돌아가 보스 피해 10·게이지 +15, 빨간 탄은 패링해도 피해 | — | **패링 구현(CSH)**·T48·T61 | 6장 P5 ⏳, 7장 ⏳, 9장 ⏳ | Gimmick/Pattern/PodShotPattern.cs(+), New/BossProjectile.cs(반사 상태) | 🗑 |
 | T50 | 어댑터 | **P6 포드 드론 사출** `PodDroneLaunchPattern` + Config: 포드 들기 → 한쪽 포드 위치에서 기존 지휘자 드론 사출(기존 드론 시스템 재사용), 동시 활성 상한을 Config 필드로(기존 `>= 1` 하드코딩 대체), 직후 Punishable 0.5초. 2P 전용 | 2P에서 드론이 포드 쪽에서 나와 8자 비행, 드론이 살아 있으면 P6 → P5 대체 로그, 드론 전멸 후 다시 P6 가능 | 연섬 판정(플레이어 쪽), 드론 내부 로직 | T38 | 6장 P6, 4장 드론 최대 1 | Gimmick/Pattern/PodDroneLaunchPattern.cs, Gimmick/Pattern/PodDroneConfig.cs, New/BossController.cs(드론 수 조회만) | 🗑 |
-| T51 | 연출 | P1·P3: P1 부스터 불꽃·착지 히트스톱 0.08·흔들림 강·흙먼지·파편 / P3 내려찍기 히트스톱 0.05·발밑 흙먼지 | 착지·내려찍는 순간 정지감과 이펙트가 판정 시점에 1회씩 | 아트 제작 | T42·T46 | 6장 P1·P3 연출 | Gimmick/Pattern/JumpSlamView.cs, Gimmick/Pattern/StompView.cs | 🗑 |
+| T51 | 연출 | P1·P3: P1 부스터 불꽃·착지 히트스톱 0.08·흔들림 강·흙먼지·파편 / P3 내려찍기 히트스톱 0.05·발밑 흙먼지 | 착지·내려찍는 순간 정지감과 이펙트가 판정 시점에 1회씩 | 아트 제작 | T42·T46 | 6장 P1·P3 연출 | Gimmick/Pattern/JumpSlamView.cs, Gimmick/Pattern/StompView.cs | 🎮 ✂️ P1 착지만 (2026-11-29 현민 승인) |
 | T52 | 연출 | P2: 돌진 잔상, 벽 충돌 흔들림, 머리 위 스파크(Stunned·Groggy 동안) | 돌진 중 잔상, 벽 충돌 시 흔들림 + 스파크, Stunned 끝나면 스파크 꺼짐 | — | T44 | 6장 P2, 7장 스파크 | Gimmick/Pattern/ChargeView.cs, Gimmick/BossStunView.cs | 🗑 |
 | T53 | 연출 | 포드 사격 P4·P5·P6: `포격` 시트 위로(P4·P6) / 앞으로(P5) 프레임 제어, 발사 섬광 | 곡사·사출은 포드가 위로, 직사는 앞으로 내려온 뒤 발사 | — | T47·T48·T50 | 2장, 6장 | Gimmick/Pattern/PodView.cs | 🗑 |
 | T54 | 에디터 | 패턴 애니 클립·Animator 상태(jumping·lending·runboost·Brake·Stomping/Down·포격), 그림자·충격파·스파크 프리팹, 패턴 Config 에셋, 레이어 마스크(플레이어·벽·레이저 벽) | 현민 플레이: T42~T53 완료 기준 재확인 | — | T51~T53 | 2장 | (현민) | ✂️ |

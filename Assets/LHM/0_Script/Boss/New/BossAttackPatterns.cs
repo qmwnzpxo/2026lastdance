@@ -82,6 +82,13 @@ public class BossAttackPatterns : MonoBehaviour
     [SerializeField] private float chargeStunDuration = 1f;  // 벽 충돌 후 스턴 지속 시간
     [Tooltip("(v2 콤보 C1) 플레이어를 지나친 뒤 이 시간(초) 후 Brake 정지. spec: boss.md 8장 C1 0.3초")]
     [SerializeField] private float chargeBrakeDelay = 0.3f;
+    [Tooltip("(v2 콤보 C1) Brake 감속 미끄러짐 시간(초). 〔임시값〕 기획서 값 없음 (Brake.anim = runboost 기반)")]
+    [SerializeField] private float chargeBrakeSlideTime = 0.25f;
+    [Tooltip("(v2 콤보 C1) Brake 순간 발밑 흙먼지 이펙트 (선택)")]
+    [SerializeField] private GameObject chargeBrakeDustPrefab;
+
+    // Boss.controller 의 Brake 상태 (전이 파라미터 없음 → Animator.Play 로 직접 재생)
+    private static readonly int BrakeStateHash = Animator.StringToHash("Brake");
 
     [Header("드론 소환 설정")]
     [SerializeField] private float droneSpawnAnticipationTime = 0.4f;
@@ -144,6 +151,9 @@ public class BossAttackPatterns : MonoBehaviour
 
     /// <summary>돌진이 벽에 부딪혀 스턴에 들어갈 때 (v2 그로기 게이지용, T61).</summary>
     public event System.Action ChargeHitWall;
+
+    /// <summary>(v2 P1 착지 연출 기본값, T51) 짓밟기 충격 이펙트 프리팹. 없으면 null.</summary>
+    public GameObject StompEffectPrefab => stompEffectPrefab;
 
     /// <summary>(v2 콤보 C1, T57) 마지막 돌진이 플레이어를 맞혔는지.</summary>
     public bool LastChargeHitPlayer { get; private set; }
@@ -1010,6 +1020,7 @@ public class BossAttackPatterns : MonoBehaviour
             if (brakeAfterPass && hasPassedPlayer && Time.time - passedTime >= chargeBrakeDelay)
             {
                 Debug.Log("[Boss] 돌진 Brake 정지 (C1)");
+                yield return BrakeSlide(chargeDirectionX, chargeSpeed);
                 break;
             }
 
@@ -1089,6 +1100,44 @@ public class BossAttackPatterns : MonoBehaviour
         // 돌진 종료 — facing 잠금 해제 (이후 FacePlayer()가 플레이어 방향으로 복귀)
         if (bossController != null)
             bossController.UnlockFacing();
+    }
+
+    /// <summary>
+    /// (v2 C1, T57 연출) Brake: Brake 애니 재생 + 흙먼지 + 돌진 속도에서 0 까지 감속 미끄러짐.
+    /// 미끄러지는 동안에도 돌진 판정·벽 충돌 감지는 유지한다. spec: boss.md 8장 C1 "0.3초 뒤 Brake 로 정지"
+    /// </summary>
+    private IEnumerator BrakeSlide(float directionX, float startSpeed)
+    {
+        if (animator != null && animator.HasState(0, BrakeStateHash))
+        {
+            animator.Play(BrakeStateHash, 0, 0f);
+        }
+
+        if (chargeBrakeDustPrefab != null)
+        {
+            GameObject dust = Instantiate(chargeBrakeDustPrefab, transform.position, Quaternion.identity);
+            dust.SetActive(true);
+            Destroy(dust, 1.5f);
+        }
+
+        float elapsed = 0f;
+        while (elapsed < chargeBrakeSlideTime)
+        {
+            float speed = Mathf.Lerp(startSpeed, 0f, elapsed / chargeBrakeSlideTime);
+            if (rb2d != null)
+            {
+                rb2d.linearVelocity = new Vector2(directionX * speed, rb2d.linearVelocity.y);
+            }
+
+            OnChargeImpactCheck();
+            if (_chargeHitWall)
+            {
+                break; // 미끄러지다 벽에 닿으면 그 자리에서 멈춤 (지나친 뒤라 C1 벽 예외 아님)
+            }
+
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
     }
 
     /// <summary>
@@ -1231,6 +1280,7 @@ public class BossAttackPatterns : MonoBehaviour
             audioSource.PlayOneShot(stompSound);
         }
 
+        // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/CameraFollow 사용 (레거시 짓밟기 흔들림) — CSH 파일은 수정하지 않음
         // 카메라 흔들기 (지진 효과)
         CameraFollow cameraFollow = Object.FindAnyObjectByType<CameraFollow>();
         if (cameraFollow != null)

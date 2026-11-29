@@ -319,7 +319,8 @@ namespace UnMachine.Boss
             {
                 // T46: P1 = 새 패턴. 목록의 P1(임시 레거시)은 건너뛴다.
                 Animator animator = _boss.GetComponentInChildren<Animator>(true);
-                _jumpSlamPattern = new JumpSlamPattern(_jumpSlam, _boss, body, animator);
+                _jumpSlamPattern = new JumpSlamPattern(
+                    _jumpSlam, _boss, body, animator, _attackPatterns.StompEffectPrefab);
                 registry.Register(SelectionUnit.P1, _jumpSlamPattern);
             }
 

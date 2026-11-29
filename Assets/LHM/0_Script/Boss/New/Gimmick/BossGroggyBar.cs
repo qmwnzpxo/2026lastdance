@@ -22,6 +22,7 @@ namespace UnMachine.Boss
         [Tooltip("Image Type = Filled 인 채움 이미지 (아래 Visual 을 쓰면 비워도 됨)")]
         [SerializeField] private Image _fill;
 
+        // ★ [현민(LHM) 작업 · 외부 스크립트] SYS/UnifiedHealthBarVisual 을 그로기 바로 재사용 (SetFill·SetGhostFill 호출) — SYS 파일은 수정하지 않음
         [Tooltip("SYS 체력바 비주얼 (Chapter_1_Boss 의 Boss HP 와 같은 셰이더 바). 지정하면 Fill 대신 이것을 채운다")]
         [SerializeField] private UnifiedHealthBarVisual _visual;
 

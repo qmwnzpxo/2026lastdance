@@ -31,6 +31,96 @@
 
 ---
 
+## ★ [현민(LHM) 작업 · 외부 스크립트] 표시 목록 (2026-11-30, 현민 요청)
+> 다른 팀원(CSH·SYS·LJS)·공용(Scripts)·외부 에셋(Hovl) 스크립트를 쓰거나, 공용 파일을 바꾼 곳. 코드에는 같은 태그 주석이 있다 → `grep -rn "현민(LHM) 작업 · 외부 스크립트" Assets/LHM`.
+> **다른 팀원의 .cs 파일은 하나도 수정하지 않았다.** (호출·참조·런타임 값 변경만)
+
+| 대상 (소유) | 현민 코드 위치 | 하는 일 |
+|---|---|---|
+| `CameraFollow` (CSH) | `Gimmick/Pattern/JumpSlamPattern.cs`, `BossAttackPatterns.cs`(레거시), `Editor/BossTestSceneBuilder.cs` | `ShakeCamera` 호출 / 테스트 씬에 붙이기 |
+| `HitstopManager` (CSH) | `Gimmick/GameClockDriver.cs`, `Editor/BossTestSceneBuilder.cs` | `TriggerHitstop` 위임 / 테스트 씬 배치 |
+| `PlayerState` (CSH) | `Editor/BossBatchPlayTest.cs` | **자동 테스트 중에만** currentHP 최대 유지·위치 이동 (런타임 값) |
+| `CustomTimeManager` (Scripts 공용) | `Gimmick/GameClockDriver.cs`, `Editor/BossTestSceneBuilder.cs` | 적 배율 읽기 / 테스트 씬 배치 |
+| `AudioManager` (LJS) | `Editor/BossTestSceneBuilder.cs` | 테스트 씬 배치 |
+| `UnifiedHealthBarVisual`·`BossHealthBarBridge` (SYS) | `Gimmick/BossGroggyBar.cs`, `Editor/BossSceneSetupTool.cs`, `Editor/BossBatchCheck.cs`, `Editor/BossTestSceneBuilder.cs` | 그로기 바로 재사용(SetFill) / 씬의 체력바·테두리 **복제**(원본 그대로) / 검사 |
+| `HS_ScreenEffect` (Hovl 에셋) | `BossController.cs` 2곳 | 전환 이펙트 설정값 |
+| **공용 씬** `Scenes_Main/Chapter_1_Boss.unity` | `Editor/BossBatchApply.cs` (2026-11-30 실행·저장) | 보스에 v2 컴포넌트 4개, `GameClock`, `Canvas/Boss Health Bar/Groggy Bar` 추가 (+466/−0) |
+| **공용 애니메이터** `Sprites/.../New_Boss/Boss.controller` | `Editor/BossBatchApply.cs` (2026-11-30 실행·저장) | Int `State` 파라미터 1개 추가 (상태·전이 그대로) |
+| 새 머티리얼 `LHM/1_Material/Boss Groggy.mat` | `Editor/BossSceneSetupTool.cs` | SYS `Boss Health.mat` **복사본** (원본 그대로) |
+| (부작용) `Hovl Studio/.../Screen microcircuit.prefab` | Play 할 때 Hovl 에셋이 스스로 바꿈 | 커밋 전 `git checkout` 으로 되돌릴 것 |
+
+- 커밋 메시지에도 공용 파일을 건드린 커밋(씬·애니메이터)은 `[asset] (현민) …` 처럼 표시 권장.
+
+---
+
+## ★ 마감 정리 결과 (2026-11-30, 기준 커밋 `eabebdc`) — 현민 커밋 대기
+> 현민 승인: Chapter_1_Boss 저장·Animator 파라미터 추가는 Claude 가 batchmode 로 실행 (AI_RULES 0장 2번·6장 예외, 채팅 승인).
+
+### 한 일
+| 항목 | 결과 |
+|---|---|
+| Chapter_1_Boss v2 연결 + 그로기 바 **저장** (T36 ✂️·T67 ✂️) | `BossBatchApply.ApplyChapter1` (연결 툴 실행 → 저장). 씬 diff **+466 / −0** (보스 컴포넌트 4개, `GameClock`, `Canvas/Boss Health Bar/Groggy Bar`→`Root`→`Bored`·`Fill`). URP PixelPerfectCamera 가 batchmode 창 비율로 바꾼 Main Camera Viewport Rect 는 (0,0,1,1) 로 복원 후 저장 |
+| `Boss.controller` 에 Int `State` 추가 | 상태·전이 변경 없음 (+6줄). `Parameter 'State' does not exist` 경고 179회 → **0** |
+| T59 증기·경고음 | 프로젝트에 에셋 없음 → `ComboSignalView` 가 칸이 비면 **코드 생성 임시 증기**(흰 연기 30개, 보스 위 4 Unit) + **임시 비프음**(880Hz 삐-삐) 사용. 보스에 AudioSource 가 없으면 런타임에 추가 |
+| 최종 회귀 (저장된 씬) | 자동 플레이 순회 **실패 0** (44초): P1 착지 연출·피격 흰색·그로기·2P 전환·C1(Brake·명중 두 경로)·C2~C4·콤보 신호(증기 임시·경고음 임시)·사망 후 잔여 0·Console 에러 0 |
+
+### 남은 것 (선택, 동작엔 영향 없음)
+- Animator 경고 `AttackStart`(10회)·`stopHowitzer`(11회, 소문자) — 레거시 코드가 없는 트리거를 부름. 원하면 같은 방식으로 Trigger 2개 추가.
+- 눈·귀로 볼 것: 착지 정지감·흔들림·흙먼지, 피격 흰 실루엣, Brake 미끄러짐, 임시 증기 위치(`Placeholder Steam Offset`)·비프음.
+- 진짜 증기 파티클·경고음 에셋이 생기면 `ComboSignalView` 의 `Steam`·`Warning Clip` 에.
+
+### 커밋 제안 (현민)
+0. 먼저 되돌리기: `git checkout -- "Assets/Hovl Studio/Fullscreen effects/Prefabs/Screen microcircuit.prefab"` (테스트 Play 부작용)
+1. `[feat] 보스 연출 보강: P1 착지(T51✂️)·피격 흰색+히트스톱(T35)·C1 Brake·콤보 신호 임시 증기/경고음(T59)` —
+   `BossAttackPatterns.cs`, `BossController.cs`, `Gimmick/BossFlowDriver.cs`, `Gimmick/ComboSignalView.cs`, `Gimmick/Pattern/JumpSlamConfig.cs`, `Gimmick/Pattern/JumpSlamPattern.cs`
+2. `[asset] Chapter_1_Boss 보스 v2 연결 + 그로기 바, Boss.controller State 파라미터` — `Scenes_Main/Chapter_1_Boss.unity`, `Sprites/.../New_Boss/Boss.controller`
+3. `[chore] 보스 batchmode 툴: 자동 플레이 테스트·연결 검사·마감 적용` — `Editor/BossBatchPlayTest.cs`, `Editor/BossBatchCheck.cs`, `Editor/BossBatchApply.cs` (+ 각 `.meta`)
+4. `[docs] 마감 정리 HANDOFF·BACKLOG` — `8_MD/HANDOFF.md`, `8_MD/BACKLOG.md`
+
+---
+
+## C1 Brake 정지 연출 (T57 보강, 2026-11-29 현민 "다음" 승인) — 🎮 눈으로 확인 대기
+- 근거: boss.md 8장 C1 "플레이어를 지나치고 0.3초 뒤 `Brake` 로 정지", 2장 `Brake.anim`(C1 정지) / 기준 커밋 `eabebdc`
+- **변경 (`BossAttackPatterns.cs`, C1 첫 단계에서만):** 뚝 멈추던 Brake → `BrakeSlide`: ① `Boss.controller` 의 **Brake 상태를 `Animator.Play` 로 직접 재생** (전이 파라미터가 없어서, 에셋 수정 없음. 상태 없으면 건너뜀) ② 흙먼지 프리팹(선택, `chargeBrakeDustPrefab`) ③ 돌진 속도 → 0 감속 0.25초(`chargeBrakeSlideTime` 〔임시값〕). 미끄러지는 동안 돌진 판정·벽 감지 유지.
+- **확인 (Claude batchmode, Chapter_1_Boss):** 자동 순회에 `C1Brake` 단계 추가(플레이어를 9 Unit 띄워 돌진 통과). 이번 실행에선 C1 단계에서 이미 지나침 → **Brake 로그 1회 + `Completed`**, 다른 실행에선 **`ChargeHitPlayer`** → C1 두 경로 모두 확인. 전체 실패 0 (59초), Console 에러 0.
+- **발견:** `Boss.controller` 파라미터에 `State`(Int) 가 없고 소문자 `state`(Trigger) 만 있음 → 그동안 반복된 `Parameter 'State' does not exist` 경고의 원인. T36(Animator 에디터 작업)에서 Int `State` 추가하면 사라짐.
+- **눈으로 볼 것 (현민):** Brake 애니가 자연스러운지, 미끄러지는 거리(0.25초 감속) — 너무 길거나 짧으면 `Charge Brake Slide Time`.
+- **커밋 제안:** `[feat] C1 Brake 정지 연출 (Brake 애니 + 감속 미끄러짐)` — `BossAttackPatterns.cs`, `Editor/BossBatchPlayTest.cs`, `8_MD/HANDOFF.md`
+
+---
+
+## T35 피격 흰색 번쩍임 + 히트스톱 (🗑 → 되살림, 2026-11-29 현민 "다음" 승인) — 🎮 눈으로 확인 대기
+- 근거: boss.md 5장 Hit "흰색 번쩍임 + 0.05초 히트스톱", 4장 피격 무적/점멸 0.2초/3회 (v1 유지) / 기준 커밋 `eabebdc`
+- **변경 (`BossController.cs`, v2 흐름에서만 — 레거시는 그대로):**
+  - `TakeDamage` 에서 피해가 들어가면 `GameClock.HitStop(0.05)` (World 정지 + HitstopManager 위임. 플레이어 공격 히트스톱과 겹치면 긴 쪽 유지 → 이중 정지 없음)
+  - 피격 점멸(0.2초 3회)의 **"꺼짐" → "흰 실루엣"** (기존은 스프라이트를 꺼서 흰색을 덮어도 안 보임). 흰색 = 인스펙터 `Hit White Material`, 비우면 `GUI/Text Shader` 로 런타임 생성. 원래 머티리얼은 저장했다가 복원, 전환 시 `CancelHitInvincibility` 에서도 복원. 예고 틴트(색)는 건드리지 않음.
+- **확인 (Claude batchmode, Chapter_1_Boss):** 자동 순회에 피격 단계 추가 → `피해 로그 O · 히트스톱 O · 흰색 번쩍임 O · 0.5초 뒤 흰색/숨김 남음 0`, 실패 0, Console 에러 0. (IDE 의 CS1503·CS0436 은 VSCode 전용 — Unity 컴파일 에러 0)
+- **눈으로 볼 것 (현민):** 흰 실루엣이 잘 보이는지(URP 2D 에서 GUI/Text Shader 렌더), 연타 시 히트스톱 0.05 가 너무 무거운지 (`Hit Stop Seconds` 로 조정, 0 = 끔). 2P 붉은 틴트 중엔 실루엣이 옅은 빨강.
+- **커밋 제안:** `[feat] T35 보스 피격 흰색 번쩍임 + 히트스톱 0.05` — `BossController.cs`, `Editor/BossBatchPlayTest.cs`(피격 단계), `8_MD/HANDOFF.md`, `8_MD/BACKLOG.md`
+
+---
+
+## T51 ✂️ P1 착지 연출 (🗑 → 되살림, 2026-11-29 현민 "다음" 승인) — 🎮 눈으로 확인 대기
+- 근거: boss.md 6장 P1 연출 "착지 프레임 히트스톱 0.08초, 화면 흔들림 강, 흙먼지·파편 파티클" / 기준 커밋 `eabebdc`
+- **변경:** `JumpSlamPattern.Land` 끝에 `PlayLandingFeedback` — 판정·충격파 생성 **뒤에** ① `GameClock.HitStop(0.08)` (GameClockDriver 가 HitstopManager 에도 위임) ② CSH `CameraFollow.ShakeCamera(0.5, 0.6)` 〔임시값, 레거시 짓밟기 0.4/0.3 의 '강'〕 ③ 흙먼지: Config 프리팹 → 레거시 `stompEffectPrefab` → 둘 다 없으면 **코드 생성 임시 파티클**(흙빛 사각 파편 24개, 위쪽 부채꼴, 중력, 1개 재사용).
+  - `JumpSlamConfig` 필드 추가: 히트스톱·흔들림 시간/세기·흙먼지 프리팹/수명·임시 흙먼지 색/수 (기존 에셋엔 기본값 자동). `BossAttackPatterns.StompEffectPrefab` 읽기 전용 1줄, Driver 가 패턴 생성 시 넘김.
+- **확인 (Claude batchmode, Chapter_1_Boss):** 착지 로그 `연출 히트스톱 0.08 · 흔들림 O · 흙먼지 임시 파티클`, 자동 순회 실패 0 (48초), Console 에러 0. Chapter_1_Boss 보스의 `stompEffectPrefab` 은 비어 있음 → 임시 파티클 사용 중.
+- **눈으로 볼 것 (현민):** 착지 순간 정지감이 너무 길거나 짧은지, 흔들림 세기, 흙먼지 모양·색 (`JumpSlamConfig_Chapter_1_Boss` 에서 조정). 마음에 드는 먼지 프리팹이 생기면 `Landing Dust Prefab` 에.
+- **커밋 제안:** `[feat] T51 ✂️ P1 착지 연출: 히트스톱 0.08·화면 흔들림·흙먼지` — `Gimmick/Pattern/JumpSlamPattern.cs`, `Gimmick/Pattern/JumpSlamConfig.cs`, `BossAttackPatterns.cs`, `Gimmick/BossFlowDriver.cs`, `8_MD/HANDOFF.md`, `8_MD/BACKLOG.md`
+
+---
+
+## 🛠 자동 플레이 테스트 (2026-11-29, 기준 커밋 `eabebdc`)
+- **에디터 메뉴:** `UnMachine/Boss Test/자동 플레이 테스트 (Chapter_1_Boss)` — 저장 여부 묻고 보스 씬 열기 → (연결 안 됐으면 메모리에서만 연결) → Play → P1 → 그로기 → 2P → C1~C4 → 사망 자동 → Play 종료 → 씬을 디스크 상태로 다시 열기 → 결과 팝업 + 보고서 클립보드. `… (열린 씬)` = 이미 v2 연결된 지금 씬에서.
+  - 플레이어는 가만히, 체력은 매 프레임 최대로 (피격 판정은 그대로). 판정 = 테스트 패널과 같은 로그·상태 기준.
+- **batchmode (Unity 꺼져 있을 때):** `Unity.exe -batchmode -projectPath . -executeMethod UnMachine.EditorTools.BossBatchPlayTest.RunChapter1Play -logFile x.log` / 연결만 검사: `…BossBatchCheck.RunChapter1Setup`
+- **결과 (Claude 가 batchmode 로 직접 실행, 현민 지시):** 연결 검사 39/39 ✓, Play 자동 순회 실패 0 (44·46초, 2회). 착지 몸체 적중 1(피해 8), 그로기·전환·틴트·C1~C4·콤보 신호·사망 후 잔여 0·Console 에러 0.
+- ⚠ Play 할 때마다 `Hovl Studio/.../Screen microcircuit.prefab` 파티클 크기가 화면 비율에 맞춰 바뀜 (전환 이펙트, 기존 현상) → `git checkout -- "Assets/Hovl Studio/Fullscreen effects/Prefabs/Screen microcircuit.prefab"` 로 되돌리기.
+- **변경 파일:** `Editor/BossBatchCheck.cs`, `Editor/BossBatchPlayTest.cs` (새, + `.meta`)
+- **커밋 제안:** `[chore] 보스 자동 플레이 테스트 (에디터 메뉴 + batchmode)`
+
+---
+
 ## 🛠 보스 씬 연결 툴: `UnMachine/Boss Setup` (현민 요청 2026-11-27, 기준 커밋 `bc3c69d`)
 - **쓰는 법:** 실제 보스 씬을 열고 보스 선택 → `열린 씬 보스에 v2 연결` → Console 보고 확인 → Ctrl+S. `연결 상태 검사` = 읽기 전용 점검.
 - **하는 일:** 보스에 `BossFlowDriver`·`BossTelegraphView`·`ComboSignalView`·`BossGroggyDriver` 추가(없을 때만), Config 4종(BossFlow·PatternTable·Groggy·JumpSlam — 없으면 `3_ScriptableObject` 에 생성) 연결, `BossController` Flow Driver·Use Flow V2 On. **이미 값이 있는 칸은 덮어쓰지 않음.** Undo 한 묶음, 씬 Dirty 표시만.

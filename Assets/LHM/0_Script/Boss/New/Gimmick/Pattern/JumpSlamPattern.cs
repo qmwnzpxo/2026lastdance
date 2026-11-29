@@ -24,12 +24,18 @@ namespace UnMachine.Boss
         private const int ShadowSortingOrder = 5;
         private const int ShockwaveSortingOrder = 6;
         private const float PlaceholderPixels = 4f; // Texture2D.whiteTexture 4×4 → 1 Unit 사각형
+        private const string PlaceholderDustShader = "Sprites/Default";
 
         private readonly JumpSlamConfig _config;
         private readonly BossController _boss;
         private readonly Transform _bossTransform;
         private readonly Rigidbody2D _body;
         private readonly Animator _animator;
+        private readonly GameObject _fallbackDustPrefab;
+        private CameraFollow _cameraFollow;
+        private bool _hasSearchedCamera;
+        private ParticleSystem _placeholderDust;
+        private Material _placeholderDustMaterial;
         private readonly Collider2D[] _bodyColliders;
         private readonly bool[] _colliderWasEnabled;
         private readonly JumpSlamModel _model;
@@ -50,7 +56,13 @@ namespace UnMachine.Boss
         private Vector2 _lastLandingSize;
 
         /// <summary>패턴을 만든다. 그림자는 지금 1개 만들고, 충격파는 풀에서 필요할 때 만든다.</summary>
-        public JumpSlamPattern(JumpSlamConfig config, BossController boss, Rigidbody2D body, Animator animator)
+        /// <param name="fallbackDustPrefab">Config 에 흙먼지 프리팹이 없을 때 쓸 이펙트 (레거시 짓밟기 이펙트). null 가능.</param>
+        public JumpSlamPattern(
+            JumpSlamConfig config,
+            BossController boss,
+            Rigidbody2D body,
+            Animator animator,
+            GameObject fallbackDustPrefab = null)
         {
             if (config == null)
             {
@@ -67,6 +79,7 @@ namespace UnMachine.Boss
             _bossTransform = boss.transform;
             _body = body;
             _animator = animator;
+            _fallbackDustPrefab = fallbackDustPrefab;
             _bodyColliders = boss.GetComponents<Collider2D>();
             _colliderWasEnabled = new bool[_bodyColliders.Length];
             _model = config.CreateModel();
@@ -193,6 +206,18 @@ namespace UnMachine.Boss
         {
             ClearShockwaves();
             _shockwavePool.Clear();
+            if (_placeholderDust != null)
+            {
+                Object.Destroy(_placeholderDust.gameObject);
+                _placeholderDust = null;
+            }
+
+            if (_placeholderDustMaterial != null)
+            {
+                Object.Destroy(_placeholderDustMaterial);
+                _placeholderDustMaterial = null;
+            }
+
             if (_shadow != null)
             {
                 Object.Destroy(_shadow.gameObject);
@@ -247,7 +272,119 @@ namespace UnMachine.Boss
             SpawnShockwave(_model.X - waveOffset, -1f);
             SpawnShockwave(_model.X + waveOffset, 1f);
 
-            GameLog.Info($"[JumpSlam] 착지 x {_model.X:F1}: 몸체 적중 {hits} (피해 {_config.LandingDamage}), 충격파 2", _boss);
+            string feedback = PlayLandingFeedback(new Vector3(_model.X, _config.GroundY, z), halfWidth);
+            GameLog.Info(
+                $"[JumpSlam] 착지 x {_model.X:F1}: 몸체 적중 {hits} (피해 {_config.LandingDamage}), 충격파 2, 연출 {feedback}",
+                _boss);
+        }
+
+        /// <summary>
+        /// 착지 연출: 히트스톱 + 화면 흔들림 + 흙먼지 (spec: boss.md 6장 P1 연출, T51 일부).
+        /// 히트스톱은 판정·충격파 생성 뒤에 걸어 같은 프레임 판정이 밀리지 않게 한다.
+        /// </summary>
+        /// <returns>로그용 요약.</returns>
+        private string PlayLandingFeedback(Vector3 groundPosition, float halfWidth)
+        {
+            bool isHitStop = _config.LandingHitStopSeconds > 0f && GameClock.HitStop(_config.LandingHitStopSeconds);
+
+            if (!_hasSearchedCamera)
+            {
+                // 첫 착지 때 1회만 찾는다 (패턴 생성 시점에는 카메라가 아직 없을 수 있음)
+                _hasSearchedCamera = true;
+                // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/CameraFollow.ShakeCamera 를 P1 착지 흔들림에 호출 — CSH 파일은 수정하지 않음
+                _cameraFollow = Object.FindAnyObjectByType<CameraFollow>(); // guard-allow: 1회 캐시
+            }
+
+            bool isShake = _cameraFollow != null && _config.LandingShakeSeconds > 0f;
+            if (isShake)
+            {
+                _cameraFollow.ShakeCamera(_config.LandingShakeSeconds, _config.LandingShakeMagnitude);
+            }
+
+            GameObject dustPrefab = _config.LandingDustPrefab != null ? _config.LandingDustPrefab : _fallbackDustPrefab;
+            string dustName;
+            if (dustPrefab != null)
+            {
+                // 착지마다 1개, 수명 뒤 파괴 (레거시 짓밟기 이펙트와 같은 방식 — 풀 객체 아님)
+                GameObject dust = Object.Instantiate(dustPrefab, groundPosition, Quaternion.identity);
+                dust.SetActive(true);
+                Object.Destroy(dust, _config.LandingDustLifetime);
+                dustName = dustPrefab.name;
+            }
+            else
+            {
+                ParticleSystem placeholder = GetPlaceholderDust(halfWidth);
+                if (placeholder != null)
+                {
+                    placeholder.transform.position = groundPosition;
+                    placeholder.Clear(true);
+                    placeholder.Play(true);
+                }
+
+                dustName = placeholder != null ? "임시 파티클" : "없음";
+            }
+
+            return $"히트스톱 {(isHitStop ? _config.LandingHitStopSeconds.ToString("F2") : "없음")} · " +
+                   $"흔들림 {(isShake ? "O" : "없음(CameraFollow 없음)")} · 흙먼지 {dustName}";
+        }
+
+        /// <summary>
+        /// 흙먼지 프리팹이 없을 때 쓰는 코드 생성 파티클 (1개 만들어 재사용). 착지 지점에서 위쪽 부채꼴로 튀어 떨어지는 사각 파편.
+        /// </summary>
+        private ParticleSystem GetPlaceholderDust(float halfWidth)
+        {
+            if (_placeholderDust != null)
+            {
+                return _placeholderDust;
+            }
+
+            Shader shader = Shader.Find(PlaceholderDustShader); // 기본 내장 셰이더 (빌드에 항상 포함)
+            if (shader == null)
+            {
+                return null;
+            }
+
+            var go = new GameObject("JumpSlamDust (임시)");
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            ParticleSystem.MainModule main = ps.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.duration = 0.5f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 0.8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(3f, 8f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.15f, 0.45f);
+            main.startColor = _config.PlaceholderDustColor;
+            main.gravityModifier = 2f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 64;
+
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.rateOverTime = 0f;
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)_config.PlaceholderDustCount) });
+
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 70f;
+            shape.radius = Mathf.Max(0.1f, halfWidth);
+            shape.rotation = new Vector3(-90f, 0f, 0f); // 기본 +Z 방향 → 위(+Y)
+
+            ParticleSystem.ColorOverLifetimeModule fade = ps.colorOverLifetime;
+            fade.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+            fade.color = gradient;
+
+            _placeholderDustMaterial = new Material(shader);
+            var particleRenderer = go.GetComponent<ParticleSystemRenderer>();
+            particleRenderer.sharedMaterial = _placeholderDustMaterial;
+            particleRenderer.sortingOrder = ShockwaveSortingOrder;
+
+            _placeholderDust = ps;
+            return ps;
         }
 
         private void SpawnShockwave(float x, float direction)

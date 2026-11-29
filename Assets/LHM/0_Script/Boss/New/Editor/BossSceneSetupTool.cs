@@ -402,6 +402,7 @@ namespace UnMachine.EditorTools
         /// <summary>보스 DamageHandler 에 연결된 BossHealthBarBridge 의 비주얼. 없으면 씬에 하나뿐인 브릿지.</summary>
         private static bool TryFindSysHealthBar(BossController boss, out UnifiedHealthBarVisual visual)
         {
+            // ★ [현민(LHM) 작업 · 외부 스크립트] SYS/BossHealthBarBridge·UnifiedHealthBarVisual 를 찾아 읽기만 함 — SYS 파일은 수정하지 않음
             visual = null;
             BossHealthBarBridge[] bridges =
                 Object.FindObjectsByType<BossHealthBarBridge>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -445,6 +446,7 @@ namespace UnMachine.EditorTools
         private static void CreateSysGroggyBar(
             BossController boss, BossGroggyDriver groggy, UnifiedHealthBarVisual hpVisual, int undoGroup)
         {
+            // ★ [현민(LHM) 작업 · 외부 스크립트] SYS 체력바(Boss HP)·테두리(Bored) 오브젝트를 씬에서 복제, 복제본의 SYS 브릿지 제거·머티리얼 교체 — 원본 오브젝트·SYS 스크립트·Boss Health.mat 은 그대로
             var hpRect = (RectTransform)hpVisual.transform;
             float hpHeight = hpRect.rect.height;
             float width = hpRect.rect.width;

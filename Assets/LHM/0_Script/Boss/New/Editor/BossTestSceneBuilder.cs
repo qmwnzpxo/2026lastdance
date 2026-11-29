@@ -372,6 +372,7 @@ namespace UnMachine.EditorTools
             var fillImage = fill.gameObject.AddComponent<UnityEngine.UI.Image>();
             fillImage.material = material;
 
+            // ★ [현민(LHM) 작업 · 외부 스크립트] SYS/UnifiedHealthBarVisual·BossHealthBarBridge 를 새 테스트 씬에 붙임 — SYS 파일은 수정하지 않음
             var visual = fill.gameObject.AddComponent<UnifiedHealthBarVisual>();
             var visualSo = new SerializedObject(visual);
             visualSo.FindProperty("rootCanvas").objectReferenceValue = canvas;
@@ -644,6 +645,7 @@ namespace UnMachine.EditorTools
             zoom.gameObject.SetActive(false); // CameraFollow.Start 와 같은 초기 상태
 
             // CameraFollow 는 마지막에 추가: 에디터에서 AddComponent 해도 Awake 는 플레이 때만 실행된다
+            // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/CameraFollow 를 새 테스트 씬 카메라에 붙이고 필드 연결 — CSH 파일은 수정하지 않음
             var follow = rig.gameObject.AddComponent<CameraFollow>();
             AssignReference(follow, CameraFollowMainCameraField, cam);
             AssignReference(follow, CameraFollowZoomField, zoom);
@@ -676,6 +678,7 @@ namespace UnMachine.EditorTools
         /// </summary>
         private static void CreateRuntimeServices()
         {
+            // ★ [현민(LHM) 작업 · 외부 스크립트] Scripts/CustomTimeManager(공용)·CSH/HitstopManager·LJS/AudioManager 를 새 테스트 씬에 배치 — 원본 수정 없음
             new GameObject("CustomTimeManager").AddComponent<CustomTimeManager>();
             new GameObject("HitstopManager").AddComponent<HitstopManager>();
             new GameObject("AudioManager").AddComponent<AudioManager>(); // 오디오 소스는 스스로 만든다

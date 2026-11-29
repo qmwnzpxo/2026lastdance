@@ -65,6 +65,28 @@ namespace UnMachine.Boss
         [Tooltip("충격파 폭. 〔임시값〕")]
         [SerializeField, Min(0f)] private float _shockwaveWidth = 1f;
 
+        [Header("착지 연출 (T51 일부)")]
+        [Tooltip("착지 히트스톱(초). spec: boss.md 6장 P1 0.08초")]
+        [SerializeField, Min(0f)] private float _landingHitStopSeconds = 0.08f;
+
+        [Tooltip("착지 화면 흔들림 시간(초). 〔임시값〕 기획서 '강' — 레거시 짓밟기 0.4")]
+        [SerializeField, Min(0f)] private float _landingShakeSeconds = 0.5f;
+
+        [Tooltip("착지 화면 흔들림 세기. 〔임시값〕 레거시 짓밟기 0.3 의 2배")]
+        [SerializeField, Min(0f)] private float _landingShakeMagnitude = 0.6f;
+
+        [Tooltip("착지 흙먼지·파편 이펙트. 비우면 레거시 짓밟기 충격 이펙트(BossAttackPatterns)를 쓴다")]
+        [SerializeField] private GameObject _landingDustPrefab;
+
+        [Tooltip("흙먼지 이펙트를 지우기까지(초)")]
+        [SerializeField, Min(0.1f)] private float _landingDustLifetime = 2f;
+
+        [Tooltip("프리팹이 둘 다 없을 때 코드로 만든 임시 흙먼지 색")]
+        [SerializeField] private Color _placeholderDustColor = new Color(0.55f, 0.5f, 0.42f, 1f);
+
+        [Tooltip("임시 흙먼지 파편 수")]
+        [SerializeField, Range(1, 64)] private int _placeholderDustCount = 24;
+
         [Header("표시 (비우면 임시 사각형)")]
         [SerializeField] private BossShadowMarker _shadowPrefab;
         [SerializeField] private BossShockwave _shockwavePrefab;
@@ -87,6 +109,13 @@ namespace UnMachine.Boss
         public float ShockwaveSpeed => _shockwaveSpeed;
         public float ShockwaveHeight => _shockwaveHeight;
         public float ShockwaveWidth => _shockwaveWidth;
+        public float LandingHitStopSeconds => _landingHitStopSeconds;
+        public float LandingShakeSeconds => _landingShakeSeconds;
+        public float LandingShakeMagnitude => _landingShakeMagnitude;
+        public GameObject LandingDustPrefab => _landingDustPrefab;
+        public float LandingDustLifetime => _landingDustLifetime;
+        public Color PlaceholderDustColor => _placeholderDustColor;
+        public int PlaceholderDustCount => _placeholderDustCount;
         public BossShadowMarker ShadowPrefab => _shadowPrefab;
         public BossShockwave ShockwavePrefab => _shockwavePrefab;
         public float PlaceholderShadowHeight => _placeholderShadowHeight;

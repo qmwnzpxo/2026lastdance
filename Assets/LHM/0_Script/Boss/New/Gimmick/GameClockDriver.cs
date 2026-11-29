@@ -101,6 +101,7 @@ namespace UnMachine.Boss
             float enemyScale = 1f;
             float playerScale = 1f;
 
+            // ★ [현민(LHM) 작업 · 외부 스크립트] Scripts/CustomTimeManager(공용) 의 적 배율을 읽어 GameClock World 에 반영 — 원본 수정 없음
             CustomTimeManager timeManager = CustomTimeManager.Instance;
             if (timeManager != null)
             {
@@ -120,6 +121,7 @@ namespace UnMachine.Boss
         /// <summary>GameClock 히트스톱이 연장될 때만 호출된다. HitstopManager 쪽도 긴 쪽 유지라 그대로 넘긴다.</summary>
         private void OnHitStopExtended(float seconds)
         {
+            // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/HitstopManager.TriggerHitstop 으로 히트스톱 위임 — CSH 파일은 수정하지 않음
             HitstopManager hitstopManager = HitstopManager.Instance;
             if (hitstopManager == null)
             {
