@@ -117,7 +117,8 @@ namespace Unmachine.UIv5
             if (img == null) return;
             if (sprite == null || sprite.texture == null) { img.texture = null; img.enabled = false; return; }
             var tex = sprite.texture;
-            Rect tr = sprite.textureRect;
+            // textureRect 는 투명 여백을 잘라낸 영역이라 가로세로 비율이 깨진다 → 원본 사각형(rect) 기준으로 자른다
+            Rect tr = sprite.packed ? sprite.textureRect : sprite.rect;
             float tw = tex.width, th = tex.height;
             img.texture = tex;
             img.uvRect = new Rect(
