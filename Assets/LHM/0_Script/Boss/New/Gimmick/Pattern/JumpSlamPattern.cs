@@ -143,7 +143,8 @@ namespace UnMachine.Boss
             _model.Start(start.x, start.y, _config.AirY, minX, maxX);
             StopBody();
             SetTrigger(_hasLaunchTrigger, _launchTriggerHash);
-            GameLog.Info($"[JumpSlam] 도약 (x {start.x:F1}, 범위 {minX:F1}~{maxX:F1})", _boss);
+            string launchFx = PlayLaunchFeedback(new Vector3(start.x, _config.GroundY, start.z), halfWidth);
+            GameLog.Info($"[JumpSlam] 도약 (x {start.x:F1}, 범위 {minX:F1}~{maxX:F1}), 연출 {launchFx}", _boss);
 
             bool isLanded = false;
             JumpSlamPhase lastPhase = _model.Phase;
@@ -162,6 +163,10 @@ namespace UnMachine.Boss
                     {
                         GameLog.Info($"[JumpSlam] {lastPhase} → {_model.Phase} (그림자 x {_model.ShadowX:F1})", _boss);
                         lastPhase = _model.Phase;
+                        if (_model.IsOffscreen)
+                        {
+                            _boss.SetBoosterFx(false); // 화면 밖: 불꽃·소리 끔 (낙하는 무동력)
+                        }
                     }
                 }
 
@@ -183,7 +188,30 @@ namespace UnMachine.Boss
                 {
                     _shadow.Hide();
                 }
+
+                if (_boss != null)
+                {
+                    _boss.SetBoosterFx(false); // 도약 직후 인터럽트돼도 불꽃이 남지 않게
+                }
             }
+        }
+
+        /// <summary>
+        /// 도약 연출 (2026-11-30): Jumping 애니 직접 재생 + 부스터 불꽃·소리 + 발밑 흙먼지 + 약한 흔들림.
+        /// spec: boss.md 6장 P1 "3~5프레임 도약(빠르게) + 부스터 불꽃"
+        /// </summary>
+        /// <returns>로그용 요약.</returns>
+        private string PlayLaunchFeedback(Vector3 groundPosition, float halfWidth)
+        {
+            bool isAnimated = _boss.PlayAnimatorState(_config.LaunchStateName) || _boss.PlayAnimatorState("Jumping");
+            if (_config.LaunchBooster)
+            {
+                _boss.SetBoosterFx(true);
+            }
+
+            string dust = PlayDust(groundPosition, halfWidth);
+            BossFx.Shake(_config.LaunchShakeSeconds, _config.LaunchShakeMagnitude);
+            return $"애니 {(isAnimated ? "O" : "없음")} · 부스터 {(_config.LaunchBooster ? "O" : "끔")} · 흙먼지 {dust}";
         }
 
         /// <summary>날아가는 충격파를 전부 회수한다 (페이즈 전환·사망 정리).</summary>
@@ -248,6 +276,7 @@ namespace UnMachine.Boss
             _bossTransform.position = new Vector3(_model.X, _model.Y, z);
             _shadow.Hide();
             SetTrigger(_hasLandTrigger, _landTriggerHash);
+            bool isLandAnimated = _boss.PlayAnimatorState(_config.LandStateName); // lending: 주저앉음 → 일어남 (반격 틈 동안)
 
             // spec: 착지 지점 몸체 범위 피해 (콜라이더 bounds 는 동기화 전일 수 있어 시작 때 잰 오프셋으로 계산)
             var center = new Vector2(_model.X, _model.Y) + bodyCenterOffset;
@@ -274,7 +303,8 @@ namespace UnMachine.Boss
 
             string feedback = PlayLandingFeedback(new Vector3(_model.X, _config.GroundY, z), halfWidth);
             GameLog.Info(
-                $"[JumpSlam] 착지 x {_model.X:F1}: 몸체 적중 {hits} (피해 {_config.LandingDamage}), 충격파 2, 연출 {feedback}",
+                $"[JumpSlam] 착지 x {_model.X:F1}: 몸체 적중 {hits} (피해 {_config.LandingDamage}), 충격파 2, " +
+                $"연출 {feedback} · 착지 애니 {(isLandAnimated ? "O" : "없음")}",
                 _boss);
         }
 
@@ -301,31 +331,35 @@ namespace UnMachine.Boss
                 _cameraFollow.ShakeCamera(_config.LandingShakeSeconds, _config.LandingShakeMagnitude);
             }
 
+            string dustName = PlayDust(groundPosition, halfWidth);
+            return $"히트스톱 {(isHitStop ? _config.LandingHitStopSeconds.ToString("F2") : "없음")} · " +
+                   $"흔들림 {(isShake ? "O" : "없음(CameraFollow 없음)")} · 흙먼지 {dustName}";
+        }
+
+        /// <summary>흙먼지: Config 프리팹 → 레거시 짓밟기 이펙트 → 코드 생성 임시 파티클. 도약·착지 공용.</summary>
+        /// <returns>로그용 이름.</returns>
+        private string PlayDust(Vector3 groundPosition, float halfWidth)
+        {
             GameObject dustPrefab = _config.LandingDustPrefab != null ? _config.LandingDustPrefab : _fallbackDustPrefab;
-            string dustName;
             if (dustPrefab != null)
             {
-                // 착지마다 1개, 수명 뒤 파괴 (레거시 짓밟기 이펙트와 같은 방식 — 풀 객체 아님)
+                // 1회 1개, 수명 뒤 파괴 (레거시 짓밟기 이펙트와 같은 방식 — 풀 객체 아님)
                 GameObject dust = Object.Instantiate(dustPrefab, groundPosition, Quaternion.identity);
                 dust.SetActive(true);
                 Object.Destroy(dust, _config.LandingDustLifetime);
-                dustName = dustPrefab.name;
+                return dustPrefab.name;
             }
-            else
+
+            ParticleSystem placeholder = GetPlaceholderDust(halfWidth);
+            if (placeholder == null)
             {
-                ParticleSystem placeholder = GetPlaceholderDust(halfWidth);
-                if (placeholder != null)
-                {
-                    placeholder.transform.position = groundPosition;
-                    placeholder.Clear(true);
-                    placeholder.Play(true);
-                }
-
-                dustName = placeholder != null ? "임시 파티클" : "없음";
+                return "없음";
             }
 
-            return $"히트스톱 {(isHitStop ? _config.LandingHitStopSeconds.ToString("F2") : "없음")} · " +
-                   $"흔들림 {(isShake ? "O" : "없음(CameraFollow 없음)")} · 흙먼지 {dustName}";
+            placeholder.transform.position = groundPosition;
+            placeholder.Clear(true);
+            placeholder.Play(true);
+            return "임시 파티클";
         }
 
         /// <summary>
@@ -510,12 +544,11 @@ namespace UnMachine.Boss
                 return Object.Instantiate(_config.ShockwavePrefab);
             }
 
+            // 코드 생성 연출: 휘어진 파동 + 먼지·불똥 꼬리 + 벽 폭발 (2026-11-30, 판정은 그대로)
             var go = new GameObject("BossShockwave (임시)");
-            var renderer = go.AddComponent<SpriteRenderer>();
-            renderer.sprite = GetPlaceholderSprite(ref _centerSprite, new Vector2(0.5f, 0.5f));
-            renderer.color = new Color(1f, 0.6f, 0.2f, 0.85f);
-            renderer.sortingOrder = ShockwaveSortingOrder;
-            return go.AddComponent<BossShockwave>();
+            var wave = go.AddComponent<BossShockwave>();
+            wave.SetupPlaceholder(_config);
+            return wave;
         }
 
         private static Sprite GetPlaceholderSprite(ref Sprite cache, Vector2 pivot)

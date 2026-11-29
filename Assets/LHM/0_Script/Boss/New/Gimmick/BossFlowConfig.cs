@@ -24,6 +24,18 @@ namespace UnMachine.Boss
         [Tooltip("플레이어와 x 거리가 이 값(Unit) 이하면 정지. 〔임시값〕 기획서 값 없음 — BACKLOG T32·기존 RestingState 1.5")]
         [SerializeField, Min(0f)] private float _restWalkStopDistance = 1.5f;
 
+        [Header("휴식 걷기 연출 (2026-11-30)")]
+        [Tooltip("움직이는 동안 Walk 애니 (멈추면 StopWalk). 2P 는 부스터 불꽃·소리도 켬")]
+        [SerializeField] private bool _walkAnimation = true;
+
+        [Tooltip("1P 발걸음 간격(초). 〔임시값〕 Walk 애니 한 걸음 길이에 맞출 것")]
+        [SerializeField, Min(0.05f)] private float _footstepInterval = 0.45f;
+
+        [Tooltip("1P 발걸음 흔들림 세기 (0 = 끔). 〔임시값〕 무거운 기계 느낌, 착지(0.6)보다 훨씬 약하게")]
+        [SerializeField, Min(0f)] private float _footstepShake = 0.06f;
+
+        [SerializeField] private Color _footstepDustColor = new Color(0.55f, 0.5f, 0.42f, 0.9f);
+
         [Header("예고·반격 틈")]
         [Tooltip("예고 최소 길이(초). 패턴 예고가 더 짧아도 이 값 보장. spec: boss.md 9장")]
         [SerializeField, Min(0f)] private float _minTelegraphSeconds = 0.4f;
@@ -59,6 +71,18 @@ namespace UnMachine.Boss
 
         /// <summary>Resting 걷기 정지 거리 (플레이어와 x 거리, Unit).</summary>
         public float RestWalkStopDistance => _restWalkStopDistance;
+
+        /// <summary>휴식 걷기 중 Walk 애니·부스터 연출을 켜는지.</summary>
+        public bool WalkAnimation => _walkAnimation;
+
+        /// <summary>1P 발걸음 간격(초).</summary>
+        public float FootstepInterval => _footstepInterval;
+
+        /// <summary>1P 발걸음 흔들림 세기.</summary>
+        public float FootstepShake => _footstepShake;
+
+        /// <summary>1P 발걸음 먼지 색.</summary>
+        public Color FootstepDustColor => _footstepDustColor;
 
         /// <summary>콤보 시작 신호 구간(초). 콤보 예고 = 이 값 + 콤보 예고 값 (T58).</summary>
         public float ComboSignalLeadSeconds => _comboSignalLeadSeconds;

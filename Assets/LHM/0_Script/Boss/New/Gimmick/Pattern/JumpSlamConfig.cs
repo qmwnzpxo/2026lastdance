@@ -87,12 +87,41 @@ namespace UnMachine.Boss
         [Tooltip("임시 흙먼지 파편 수")]
         [SerializeField, Range(1, 64)] private int _placeholderDustCount = 24;
 
+        [Header("충격파 모양 (프리팹이 없을 때, 2026-11-30)")]
+        [Tooltip("보이는 길이 = 판정 폭 × 이 값 (앞 끝은 판정 앞 끝에 맞추고 뒤로 늘어남). 판정은 그대로")]
+        [SerializeField, Min(0.5f)] private float _shockwaveVisualLength = 2.5f;
+
+        [Tooltip("보이는 높이 = 판정 높이 × 이 값. 판정(점프로 넘는 높이)보다 조금 크게 보이면 위협감 ↑")]
+        [SerializeField, Min(0.5f)] private float _shockwaveVisualHeight = 1.4f;
+
+        [Tooltip("파동 색조 (곱셈, 흰색 = 원래 색: 앞 흰-노랑 → 주황 → 붉은 갈색)")]
+        [SerializeField] private Color _shockwaveTint = Color.white;
+
+        [Tooltip("지나간 자리 흙먼지·불똥 꼬리 + 벽에서 흩어지는 폭발")]
+        [SerializeField] private bool _shockwaveTrail = true;
+
         [Header("표시 (비우면 임시 사각형)")]
         [SerializeField] private BossShadowMarker _shadowPrefab;
         [SerializeField] private BossShockwave _shockwavePrefab;
 
         [Tooltip("임시 그림자 높이")]
         [SerializeField, Min(0.01f)] private float _placeholderShadowHeight = 0.3f;
+
+        [Header("도약 연출 (2026-11-30)")]
+        [Tooltip("도약 때 직접 재생할 Animator 상태 (Boss.controller 'Jumping 0'). 없으면 'Jumping' → 둘 다 없으면 건너뜀")]
+        [SerializeField] private string _launchStateName = "Jumping 0";
+
+        [Tooltip("착지 때 직접 재생할 Animator 상태 (lending = 크게 주저앉음 → 일어남). spec: boss.md 2장 lending")]
+        [SerializeField] private string _landStateName = "Lending";
+
+        [Tooltip("도약 순간 화면 흔들림 시간(초). 〔임시값〕")]
+        [SerializeField, Min(0f)] private float _launchShakeSeconds = 0.2f;
+
+        [Tooltip("도약 순간 화면 흔들림 세기. 〔임시값〕 착지(0.6)보다 약하게")]
+        [SerializeField, Min(0f)] private float _launchShakeMagnitude = 0.25f;
+
+        [Tooltip("도약~화면 밖까지 부스터 불꽃·소리 (BossController 부스터 이펙트). spec: boss.md 6장 P1 '도약 + 부스터 불꽃'")]
+        [SerializeField] private bool _launchBooster = true;
 
         [Header("Animator 트리거 (없으면 건너뜀, T54)")]
         [SerializeField] private string _launchTrigger = "JumpSlamLaunch";
@@ -116,6 +145,15 @@ namespace UnMachine.Boss
         public float LandingDustLifetime => _landingDustLifetime;
         public Color PlaceholderDustColor => _placeholderDustColor;
         public int PlaceholderDustCount => _placeholderDustCount;
+        public string LaunchStateName => _launchStateName;
+        public string LandStateName => _landStateName;
+        public float LaunchShakeSeconds => _launchShakeSeconds;
+        public float LaunchShakeMagnitude => _launchShakeMagnitude;
+        public bool LaunchBooster => _launchBooster;
+        public float ShockwaveVisualLength => _shockwaveVisualLength;
+        public float ShockwaveVisualHeight => _shockwaveVisualHeight;
+        public Color ShockwaveTint => _shockwaveTint;
+        public bool ShockwaveTrail => _shockwaveTrail;
         public BossShadowMarker ShadowPrefab => _shadowPrefab;
         public BossShockwave ShockwavePrefab => _shockwavePrefab;
         public float PlaceholderShadowHeight => _placeholderShadowHeight;

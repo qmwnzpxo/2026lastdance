@@ -93,6 +93,7 @@ namespace UnMachine.Boss
         private Func<SelectionUnit, bool> _isUnitAvailable;
         private BossFlowMachine _machine;
         private BossLocomotion _locomotion;
+        private BossWalkFx _walkFx;
         private IBossPattern _currentPattern;
         private JumpSlamPattern _jumpSlamPattern;
         private IBossPattern _fallbackPattern;
@@ -179,6 +180,7 @@ namespace UnMachine.Boss
 
             _settings = _config.ToSettings();
             _locomotion = new BossLocomotion(body, _boss, _config.RestWalkSpeed, _config.RestWalkStopDistance);
+            _walkFx = new BossWalkFx(_config, _boss);
             _isUnitAvailable = IsUnitAvailable; // 대리자 1회 생성 (선택기는 생성 시 한 번 받음)
 
             PatternRegistry registry = BuildRegistry(body);
@@ -217,6 +219,12 @@ namespace UnMachine.Boss
             {
                 _jumpSlamPattern.Dispose();
                 _jumpSlamPattern = null;
+            }
+
+            if (_walkFx != null)
+            {
+                _walkFx.Dispose();
+                _walkFx = null;
             }
         }
 
@@ -286,6 +294,11 @@ namespace UnMachine.Boss
             UpdateDistanceBand(dt); // Tick 안에서 Idle → 다음 선택이 일어나므로 먼저 갱신
             _machine.Tick(dt);
             _locomotion.Tick(GetWorldRate());
+
+            // 휴식 걷기 연출: 실제로 움직일 때만 Walk 애니·발걸음 (멈춰 서 있으면 StopWalk)
+            bool isMoving = _machine.State == BossFlowState.Resting
+                            && _locomotion.IsActive && Mathf.Abs(_locomotion.TargetVelocityX) > 0.01f;
+            _walkFx.Tick(isMoving, _machine.Phase, dt);
 
 #if UNITY_EDITOR
             HandleDebugInput();
@@ -477,6 +490,23 @@ namespace UnMachine.Boss
                 StopWalking();
             }
 
+            // 돌진 경로 예고 띠 (2026-11-30): P2·C1 예고 동안 켜고, 돌진(Attacking)으로 이어지면 Charge() 가 달릴 때 끈다.
+            // 예고가 기절·그로기·전환·사망으로 끊기면 여기서 끈다.
+            if (current == BossFlowState.Telegraph
+                && (_currentUnit == SelectionUnit.P2 || _currentUnit == SelectionUnit.C1))
+            {
+                _attackPatterns.ShowChargeWarning();
+            }
+            else if (current == BossFlowState.Telegraph && _currentUnit == SelectionUnit.P3)
+            {
+                _attackPatterns.ShowStompWarning(); // 짓밟기 범위 (내려찍는 순간 OnStompImpact 가 끔)
+            }
+            else if (previous == BossFlowState.Telegraph && current != BossFlowState.Attacking)
+            {
+                _attackPatterns.HideChargeWarning();
+                _attackPatterns.HideStompWarning();
+            }
+
             // Dead 는 BossController 가 이미 처리했다 (Died 이벤트로 여기 들어옴).
             if (current == BossFlowState.Dead)
             {
@@ -598,6 +628,11 @@ namespace UnMachine.Boss
             if (_locomotion != null)
             {
                 _locomotion.Stop();
+            }
+
+            if (_walkFx != null)
+            {
+                _walkFx.Stop();
             }
         }
 

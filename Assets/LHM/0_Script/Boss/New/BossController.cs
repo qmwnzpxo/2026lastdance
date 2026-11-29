@@ -119,6 +119,7 @@ public class BossController : MonoBehaviour, IDamageable
     [SerializeField] private AudioSource boosterAudioSource;
 
     private bool isBoosterActive = false;
+    private bool _isBoosterFxOn = false; // 부스터 이펙트·소리만 (v2 SetBoosterFx, 2026-11-30)
     private GameObject instantiatedBoosterEffect;
 
 
@@ -133,6 +134,18 @@ public class BossController : MonoBehaviour, IDamageable
     [SerializeField] private float droneRiseSpeed = 5f;
     [SerializeField] private float droneSpawnAnticipationTime = 0.4f;
     [SerializeField] private int maxDroneCount = 2;
+
+    [Header("등장 컷씬 (2026-11-30)")]
+    [Tooltip("켜면 새 등장 컷씬 (시네마틱 바·그림자 경고·가속 낙하·충격·포효·이름 타이틀, Esc/Enter 건너뛰기). 끄면 예전 2초 낙하")]
+    [SerializeField] private bool _useIntroCutscene = true;
+    [SerializeField] private string _introTitle = "판타스틱 베이비";
+    [SerializeField] private string _introSubtitle = "CHAPTER 1  ·  BOSS";
+    [Tooltip("타이틀 글꼴 (비우면 OS 한글 글꼴). 예: SYS/Font/GalmuriMono")]
+    [SerializeField] private Font _introTitleFont;
+    [Tooltip("낙하 시작 높이 (착지 위치 위로, 화면 밖)")]
+    [SerializeField] private float _introFallHeight = 18f;
+    [Tooltip("착지 지점 경고 그림자 최대 폭")]
+    [SerializeField] private float _introShadowWidth = 7f;
 
     [Header("v2 흐름 (T31, BACKLOG Q19 C)")]
     [Tooltip("On = 전투 시작 후 BossFlowDriver 가 Idle~Resting 루프를 소유. Off = 기존 코루틴 흐름 그대로")]
@@ -274,8 +287,36 @@ public class BossController : MonoBehaviour, IDamageable
         if (_useFlowV2 && !_isFlowV2Active)
             GameLog.Error(this, "[Boss] useFlowV2 On 이지만 BossFlowDriver 가 없거나 준비되지 않음 → 기존 흐름으로 동작");
 
-        // 등장 연출 시작
-        StartCoroutine(AppearingSequence());
+        // 등장 연출 시작 (2026-11-30: 컷씬 On 이면 새 등장 컷씬, Off 면 예전 낙하)
+        if (_useIntroCutscene)
+            RunIntroCutsceneAsync().Forget();
+        else
+            StartCoroutine(AppearingSequence());
+    }
+
+    /// <summary>(2026-11-30) 등장 컷씬 → 끝나면(건너뛰어도) 전투 시작. 무적(Appearing)은 컷씬 내내 유지.</summary>
+    private async Cysharp.Threading.Tasks.UniTaskVoid RunIntroCutsceneAsync()
+    {
+        ChangeState(BossState.Appearing);
+        var cutscene = new UnMachine.Boss.BossIntroCutscene(new UnMachine.Boss.BossIntroCutscene.Settings
+        {
+            Title = _introTitle,
+            Subtitle = _introSubtitle,
+            TitleFont = _introTitleFont,
+            FallHeight = _introFallHeight,
+            GroundShadowWidth = _introShadowWidth,
+        });
+
+        try
+        {
+            await cutscene.RunAsync(this, destroyCancellationToken);
+        }
+        catch (System.OperationCanceledException)
+        {
+            return; // 보스 파괴 (씬 종료)
+        }
+
+        FinishAppearing();
     }
 
     /// <summary>
@@ -434,8 +475,137 @@ public class BossController : MonoBehaviour, IDamageable
             marker = Instantiate(warningMarkerPrefab);
             marker.SetActive(true);
         }
-        if (marker != null) activeWarningMarkers.Add(marker);
+        if (marker != null)
+        {
+            activeWarningMarkers.Add(marker);
+            ResetWarningMarkerTint(marker); // 이전 사용(공중 폭발탄 청록)의 색이 남지 않게 (드론도 같은 풀을 씀)
+        }
         return marker;
+    }
+
+    // ── 경고 마커 색 (2026-11-30: 공중 폭발탄 자리 = 청록) ──
+    // 스프라이트만 바꾼다: 원래 그림이 빨간 계열이라 색 곱셈(빨강 × 청록)은 거의 검정 → 안 보임.
+    // 그래서 피격 흰색과 같은 단색 실루엣 재질로 "청록 단색"을 만든다. 메시(바닥 표시)는 건드리지 않는다
+    // (재질 색 속성을 덮어쓰거나 비우면 셰이더에 따라 마커 전체가 안 보였음 — 현민 확인 2026-11-30).
+
+    private sealed class MarkerSpriteState
+    {
+        public SpriteRenderer[] Sprites;
+        public Material[] Materials; // 원래 재질 (처음 수집 때 = 프리팹 그대로)
+        public Color[] Colors;       // 원래 색
+        public UnMachine.Boss.BossFxPulse Ring; // 공중 폭발탄 청록 링 (자식, 처음 칠할 때 생성)
+    }
+
+    private const float MarkerRingSizeScale = 1.4f;  // 마커 크기 대비 링 지름
+    private const float MarkerRingFallbackSize = 2.5f;
+    private const float MarkerRingPulsePerSecond = 2.5f;
+
+    private readonly Dictionary<GameObject, MarkerSpriteState> _markerStates = new Dictionary<GameObject, MarkerSpriteState>();
+
+    /// <summary>경고 마커 스프라이트를 단색으로 칠한다 (실루엣 재질, 원래 재질 에셋은 그대로). 풀에서 꺼낼 때 자동으로 원래대로.</summary>
+    public void TintWarningMarker(GameObject marker, Color tint)
+    {
+        if (marker == null)
+            return;
+
+        MarkerSpriteState state = GetMarkerState(marker);
+        Material silhouette = UnMachine.Boss.BossFx.SilhouetteMaterial;
+        for (int i = 0; i < state.Sprites.Length; i++)
+        {
+            SpriteRenderer sprite = state.Sprites[i];
+            if (sprite == null)
+                continue;
+
+            if (silhouette != null)
+                sprite.sharedMaterial = silhouette; // 그림 모양 그대로 단색 → 밝은 청록
+            sprite.color = tint;
+        }
+
+        ShowMarkerRing(marker, state, tint);
+    }
+
+    /// <summary>마커 둘레에 커졌다 작아지며 깜빡이는 청록 링 (마커 원본과 별개 자식 오브젝트).</summary>
+    private void ShowMarkerRing(GameObject marker, MarkerSpriteState state, Color tint)
+    {
+        if (state.Ring == null)
+        {
+            var go = new GameObject("AirBurstRing (임시)");
+            go.transform.SetParent(marker.transform, false);
+            var ringSprite = go.AddComponent<SpriteRenderer>();
+            ringSprite.sprite = UnMachine.Boss.BossFx.RingSprite;
+            if (state.Sprites.Length > 0 && state.Sprites[0] != null)
+            {
+                ringSprite.sortingLayerID = state.Sprites[0].sortingLayerID;
+                ringSprite.sortingOrder = state.Sprites[0].sortingOrder + 1;
+            }
+
+            state.Ring = go.AddComponent<UnMachine.Boss.BossFxPulse>();
+        }
+
+        // 링 지름 = 마커 그림 크기 × 1.4 (월드 기준 → 마커 스케일로 나눠 로컬로)
+        float size = MarkerRingFallbackSize;
+        bool hasBounds = false;
+        Bounds bounds = default;
+        foreach (SpriteRenderer sprite in state.Sprites)
+        {
+            if (sprite == null) continue;
+            if (!hasBounds) { bounds = sprite.bounds; hasBounds = true; }
+            else bounds.Encapsulate(sprite.bounds);
+        }
+
+        if (hasBounds)
+            size = Mathf.Max(bounds.size.x, bounds.size.y) * MarkerRingSizeScale;
+
+        float parentScale = Mathf.Max(0.0001f, Mathf.Abs(marker.transform.lossyScale.x));
+        Transform ring = state.Ring.transform;
+        ring.localPosition = hasBounds ? marker.transform.InverseTransformPoint(bounds.center) : Vector3.zero;
+        state.Ring.gameObject.SetActive(true);
+        state.Ring.Setup(Vector3.one * (size / parentScale), tint, MarkerRingPulsePerSecond, 0.15f);
+    }
+
+    /// <summary>경고 마커 스프라이트를 원래 재질·색으로.</summary>
+    public void ResetWarningMarkerTint(GameObject marker)
+    {
+        if (marker == null)
+            return;
+
+        MarkerSpriteState state = GetMarkerState(marker);
+        for (int i = 0; i < state.Sprites.Length; i++)
+        {
+            SpriteRenderer sprite = state.Sprites[i];
+            if (sprite == null)
+                continue;
+
+            sprite.sharedMaterial = state.Materials[i];
+            sprite.color = state.Colors[i];
+        }
+
+        if (state.Ring != null)
+            state.Ring.gameObject.SetActive(false);
+    }
+
+    /// <summary>마커별 스프라이트와 원래 재질·색 (처음 꺼낼 때 1회 수집 = 아직 칠하기 전).</summary>
+    private MarkerSpriteState GetMarkerState(GameObject marker)
+    {
+        if (_markerStates.TryGetValue(marker, out MarkerSpriteState state))
+            return state;
+
+        SpriteRenderer[] sprites = marker.GetComponentsInChildren<SpriteRenderer>(true);
+        state = new MarkerSpriteState
+        {
+            Sprites = sprites,
+            Materials = new Material[sprites.Length],
+            Colors = new Color[sprites.Length],
+        };
+
+        for (int i = 0; i < sprites.Length; i++)
+        {
+            state.Materials[i] = sprites[i].sharedMaterial;
+            state.Colors[i] = sprites[i].color;
+        }
+
+        _markerStates[marker] = state;
+        return state;
     }
 
 
@@ -729,6 +899,12 @@ public class BossController : MonoBehaviour, IDamageable
         // 착지 모션 대기
         yield return new WaitForSeconds(1f);
 
+        FinishAppearing();
+    }
+
+    /// <summary>등장이 끝나면: 배틀 BGM → BattleStarted → 전투 루프 (예전 낙하·새 컷씬 공용).</summary>
+    private void FinishAppearing()
+    {
         // 배틀 BGM 루프 재생
         if (audioSource != null && battleBGM != null)
         {
@@ -996,9 +1172,27 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void SetBoosterActive(bool active)
     {
-        if (isBoosterActive == active) return;
+        if (isBoosterActive == active && _isBoosterFxOn == active) return;
         isBoosterActive = active;
+        _isBoosterFxOn = active;
+        ApplyBoosterFx(active);
+        ApplyBoosterAnimator(active);
+    }
 
+    /// <summary>
+    /// (v2 연출, 2026-11-30) 부스터 불꽃 이펙트·소리만 켜고 끈다. 애니메이터는 건드리지 않는다
+    /// (레거시 SetBoosterActive 는 Walk/BoosterJump 트리거까지 바꿔 v2 패턴 애니와 충돌).
+    /// </summary>
+    public void SetBoosterFx(bool on)
+    {
+        if (_isBoosterFxOn == on) return;
+        _isBoosterFxOn = on;
+        ApplyBoosterFx(on);
+    }
+
+    /// <summary>부스터 이펙트(프리팹 대응·위치 동기화) + 루프 사운드. SetBoosterActive / SetBoosterFx 공용.</summary>
+    private void ApplyBoosterFx(bool active)
+    {
         // 1. 이펙트 오브젝트 제어 및 위치 동기화 (프리팹 대응 포함)
         if (boosterEffect != null)
         {
@@ -1089,7 +1283,11 @@ public class BossController : MonoBehaviour, IDamageable
                 boosterAudioSource.Stop();
             }
         }
+    }
 
+    /// <summary>레거시 이동 애니 (SetBoosterActive 전용). 컨트롤러에 없는 트리거는 건너뛴다 (경고 방지, 2026-11-30).</summary>
+    private void ApplyBoosterAnimator(bool active)
+    {
         // 3. 애니메이터 상태 업데이트 (이동 중일 때 1페이즈=Walk(8), 2페이즈=BoosterJump(4) 자동 분기)
         if (animator != null)
         {
@@ -1099,26 +1297,63 @@ public class BossController : MonoBehaviour, IDamageable
                 {
                     // 1페이즈: 걷기 애니메이션
                     animator.SetInteger("State", 8);
-                    animator.SetTrigger("Walk");
+                    SetAnimatorTriggerIfExists("Walk");
                 }
                 else
                 {
                     // 2페이즈: 비행(점프) 애니메이션
-                    animator.SetInteger("State", 4); 
-                    animator.SetTrigger("BoosterJump");
+                    animator.SetInteger("State", 4);
+                    SetAnimatorTriggerIfExists("BoosterJump");
                 }
             }
             else
             {
                 // 이동 정지 트리거 발동
-                animator.SetTrigger("StopBooster");
-                animator.SetTrigger("StopWalk");
+                SetAnimatorTriggerIfExists("StopBooster");
+                SetAnimatorTriggerIfExists("StopWalk");
 
                 // 이동 완료 후 강제로 대기(3 또는 0)로 리셋하지 않고 직전의 자세를 고정 유지함
             }
         }
+    }
 
+    private HashSet<int> _animatorParameterHashes;
 
+    /// <summary>Animator 에 그 파라미터가 있는지 (처음 쓸 때 1회 수집).</summary>
+    public bool HasAnimatorParameter(string name)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return false;
+
+        if (_animatorParameterHashes == null)
+        {
+            _animatorParameterHashes = new HashSet<int>();
+            foreach (AnimatorControllerParameter parameter in animator.parameters)
+                _animatorParameterHashes.Add(parameter.nameHash);
+        }
+
+        return _animatorParameterHashes.Contains(Animator.StringToHash(name));
+    }
+
+    /// <summary>Animator 에 그 Trigger 가 있을 때만 켠다 (없는 이름은 매번 경고가 나서 건너뜀).</summary>
+    public void SetAnimatorTriggerIfExists(string name)
+    {
+        if (HasAnimatorParameter(name))
+            animator.SetTrigger(name);
+    }
+
+    /// <summary>(v2 연출) Animator 상태를 직접 재생한다 (전이 파라미터가 없는 Jumping·Lending·Brake 등). 상태가 없으면 false.</summary>
+    public bool PlayAnimatorState(string stateName)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return false;
+
+        int hash = Animator.StringToHash(stateName);
+        if (!animator.HasState(0, hash))
+            return false;
+
+        animator.Play(hash, 0, 0f);
+        return true;
     }
 
 

@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnMachine.Boss;
 using UnMachine.Core.Boss;
@@ -9,16 +10,26 @@ using Object = UnityEngine.Object;
 namespace UnMachine.EditorTools
 {
     /// <summary>
-    /// 보스 v2 씬 테스트 패널 (Play 중 사용). 조작 버튼 + 실시간 상태 + Console 로그·상태를 보고 자동 판정하는 체크리스트
-    /// + 자동 순회(P1 → 2P → C1~C4 → 사망) + 보고서 복사. HANDOFF "확인할 것" 항목을 한 창에서 확인하기 위한 도구.
+    /// 보스 테스트 통합 창 (2026-11-30). 탭 3개:
+    /// ① 준비 — 씬 열기·테스트 씬 만들기·연결 상태 검사·v2 연결·그로기 바 (BossSceneSetupTool / BossTestSceneBuilder)
+    /// ② 자동 테스트 — 자동 플레이 순회 실행·마지막 보고서 (BossBatchPlayTest)
+    /// ③ 수동 테스트 (Play 중) — 조작 버튼 + 실시간 상태 + 로그 자동 판정 체크리스트 + 순회 + 보고서 복사
     /// </summary>
     /// <remarks>
-    /// 씬·프리팹·에셋은 수정하지 않는다 (Play 중 런타임 객체만 조작). 판정은 GameLog 문구에 기대므로 문구를 바꾸면 여기도 맞출 것.
-    /// 플레이어 조작(회피·점프)은 사람이 한다 — 자동 순회 중 플레이어가 죽으면 그 단계는 타임아웃된다.
+    /// ③ 은 런타임 객체만 조작한다. ① 의 연결·그로기 바는 열린 씬을 Undo 가능하게 바꾸고 저장은 현민 (Ctrl+S).
+    /// 판정은 GameLog 문구에 기대므로 문구를 바꾸면 여기도 맞출 것.
+    /// 플레이어 조작(회피·점프)은 사람이 한다 — ③ 순회 중 플레이어가 죽으면 그 단계는 타임아웃된다.
     /// </remarks>
     public sealed class BossTestPanel : EditorWindow
     {
-        private const string MenuPath = "UnMachine/Boss Test Panel";
+        private const string MenuPath = "UnMachine/보스 테스트 (통합)";
+        private const string Chapter1ScenePath = "Assets/Scenes_Main/Chapter_1_Boss.unity";
+        private const string TestSceneMenu = "UnMachine/Test Scene/Boss Arena";
+        private const string TabPrefKey = "UnMachine.BossTestPanel.Tab";
+        private static readonly string[] TabNames = { "① 준비", "② 자동 테스트", "③ 수동 테스트 (Play)" };
+        private const string BatchCommand =
+            "Unity.exe -batchmode -projectPath . -executeMethod " +
+            "UnMachine.EditorTools.BossBatchPlayTest.RunChapter1Play -logFile boss_test.log";
         private const float FindInterval = 1f;
         private const float CountInterval = 0.25f;
         private const float RepaintInterval = 0.2f;
@@ -140,11 +151,13 @@ namespace UnMachine.EditorTools
 
         private double _nextRepaint;
         private Vector2 _scroll;
+        private int _tab;
+        private string _checkReport = string.Empty;
 
         [MenuItem(MenuPath)]
         private static void Open()
         {
-            GetWindow<BossTestPanel>("Boss Test");
+            GetWindow<BossTestPanel>("보스 테스트");
         }
 
         private void OnEnable()
@@ -152,6 +165,7 @@ namespace UnMachine.EditorTools
             Application.logMessageReceived += OnLog;
             EditorApplication.update += OnEditorUpdate;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
+            _tab = Mathf.Clamp(EditorPrefs.GetInt(TabPrefKey, 0), 0, TabNames.Length - 1);
             ResetResults();
         }
 
@@ -167,6 +181,13 @@ namespace UnMachine.EditorTools
             if (change == PlayModeStateChange.EnteredPlayMode)
             {
                 ResetResults();
+
+                // 직접 Play 하면 ③ 수동 탭으로, 자동 플레이 테스트 중이면 ② 탭 그대로
+                SetTab(BossBatchPlayTest.IsRunning ? 1 : 2);
+            }
+            else if (change == PlayModeStateChange.EnteredEditMode && !string.IsNullOrEmpty(BossBatchPlayTest.LastReport))
+            {
+                Repaint();
             }
             else if (change == PlayModeStateChange.ExitingPlayMode)
             {
@@ -591,12 +612,185 @@ namespace UnMachine.EditorTools
 
         private void OnGUI()
         {
-            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            int tab = GUILayout.Toolbar(_tab, TabNames, GUILayout.Height(24f));
+            if (tab != _tab)
+            {
+                SetTab(tab);
+            }
 
+            EditorGUILayout.Space();
+            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            switch (_tab)
+            {
+                case 0:
+                    DrawPrepareTab();
+                    break;
+                case 1:
+                    DrawAutoTab();
+                    break;
+                default:
+                    DrawManualTab();
+                    break;
+            }
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        private void SetTab(int tab)
+        {
+            _tab = tab;
+            EditorPrefs.SetInt(TabPrefKey, tab);
+            Repaint();
+        }
+
+        // ── ① 준비 ──
+
+        private void DrawPrepareTab()
+        {
+            string scenePath = EditorSceneManager.GetActiveScene().path;
+            EditorGUILayout.LabelField("열린 씬", string.IsNullOrEmpty(scenePath) ? "(저장 안 된 씬)" : scenePath);
+
+            if (EditorApplication.isPlaying)
+            {
+                EditorGUILayout.HelpBox("Play 중에는 준비 작업을 할 수 없습니다. Play 를 멈추세요.", MessageType.Info);
+            }
+
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlaying))
+            {
+                EditorGUILayout.LabelField("1. 씬", EditorStyles.boldLabel);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("Chapter_1_Boss 열기"))
+                {
+                    RunAfterGui(() =>
+                    {
+                        if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                        {
+                            EditorSceneManager.OpenScene(Chapter1ScenePath, OpenSceneMode.Single);
+                            _checkReport = BossSceneSetupTool.GetCheckReport();
+                        }
+                    });
+                }
+
+                if (GUILayout.Button("테스트 씬 만들기…"))
+                {
+                    RunAfterGui(() => EditorApplication.ExecuteMenuItem(TestSceneMenu));
+                }
+
+                EditorGUILayout.EndHorizontal();
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("2. 보스 연결 (열린 씬)", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox(
+                    "v2 연결 = Driver·예고·콤보 신호·그로기 컴포넌트 + Config + GameClock + 그로기 바를 붙입니다. " +
+                    "이미 있는 것은 건너뜁니다. 되돌리기 Ctrl+Z, 저장은 Ctrl+S (직접).",
+                    MessageType.None);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("연결 상태 검사"))
+                {
+                    _checkReport = BossSceneSetupTool.GetCheckReport();
+                }
+
+                if (GUILayout.Button("v2 연결"))
+                {
+                    RunAfterGui(() =>
+                    {
+                        BossSceneSetupTool.RunSetup();
+                        _checkReport = BossSceneSetupTool.GetCheckReport();
+                    });
+                }
+
+                if (GUILayout.Button("그로기 바만 만들기"))
+                {
+                    RunAfterGui(() =>
+                    {
+                        BossSceneSetupTool.RunCreateGroggyBar();
+                        _checkReport = BossSceneSetupTool.GetCheckReport();
+                    });
+                }
+
+                EditorGUILayout.EndHorizontal();
+            }
+
+            if (!string.IsNullOrEmpty(_checkReport))
+            {
+                EditorGUILayout.Space();
+                int missing = CountOccurrences(_checkReport, "✗");
+                EditorGUILayout.HelpBox(
+                    missing == 0 ? "연결 상태: 필수 항목 모두 연결됨 (· = 선택 칸, 비면 임시 동작)" : $"연결 상태: ✗ {missing}개 — 아래 ✗ 줄을 연결하세요 (v2 연결 버튼)",
+                    missing == 0 ? MessageType.Info : MessageType.Warning);
+                DrawReadOnlyText(_checkReport);
+            }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.HelpBox(
+                "다음: ② 자동 테스트로 한 번에 확인하거나, Play 를 눌러 ③ 수동 테스트로 직접 조작하세요.",
+                MessageType.None);
+        }
+
+        // ── ② 자동 테스트 ──
+
+        private void DrawAutoTab()
+        {
+            EditorGUILayout.HelpBox(
+                "Play → P1 → 피격 → 그로기 → 2P 전환 → C1 → C1 Brake → C2 → C3 → C4 → 사망 을 자동으로 돌리고 판정합니다 (약 45초).\n" +
+                "플레이어는 가만히, 체력은 매 프레임 최대로 유지 (피격 판정은 그대로). 끝나면 Play 종료 → 결과 팝업 + 아래 보고서.\n" +
+                "Chapter_1_Boss 버튼은 연결이 안 된 씬이면 메모리에서만 연결하고, 끝나면 디스크 상태로 다시 엽니다.",
+                MessageType.Info);
+
+            bool isRunning = BossBatchPlayTest.IsRunning;
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlaying || isRunning))
+            {
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("이 씬에서 자동 플레이", GUILayout.Height(28f)))
+                {
+                    RunAfterGui(BossBatchPlayTest.StartOpenSceneTest);
+                }
+
+                if (GUILayout.Button("Chapter_1_Boss 자동 플레이", GUILayout.Height(28f)))
+                {
+                    RunAfterGui(BossBatchPlayTest.StartChapter1Test);
+                }
+
+                EditorGUILayout.EndHorizontal();
+            }
+
+            if (isRunning)
+            {
+                EditorGUILayout.HelpBox("진행 중… Console 의 [BatchPlay] 단계 로그를 보세요. Play 를 멈추면 중단됩니다.", MessageType.Warning);
+            }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("마지막 보고서", EditorStyles.boldLabel);
+            string report = BossBatchPlayTest.LastReport;
+            if (string.IsNullOrEmpty(report))
+            {
+                EditorGUILayout.LabelField("아직 실행하지 않았습니다 (에디터를 다시 켜면 지워짐).", EditorStyles.miniLabel);
+            }
+            else
+            {
+                bool isPassed = report.Contains("결과: 실패 0");
+                EditorGUILayout.HelpBox(isPassed ? "✓ 전부 통과" : "✗ 실패 항목 있음 — 아래 ✗ 줄 확인", isPassed ? MessageType.Info : MessageType.Error);
+                if (GUILayout.Button("보고서 복사 (채팅에 붙여넣기)"))
+                {
+                    EditorGUIUtility.systemCopyBuffer = report;
+                }
+
+                DrawReadOnlyText(report);
+            }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Unity 를 끈 상태에서 (batchmode)", EditorStyles.boldLabel);
+            EditorGUILayout.SelectableLabel(BatchCommand, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+        }
+
+        // ── ③ 수동 테스트 ──
+
+        private void DrawManualTab()
+        {
             if (!EditorApplication.isPlaying)
             {
                 EditorGUILayout.HelpBox(
-                    "Play 를 누르면 보스를 자동으로 찾는다. 테스트 씬: UnMachine/Test Scene/Boss Arena.\n" +
+                    "Play 를 누르면 보스를 자동으로 찾습니다 (v2 연결된 씬: ① 준비 참고).\n" +
                     "체크리스트는 Play 마다 초기화된다 (마지막 결과는 Play 종료 후에도 보임).",
                     MessageType.Info);
             }
@@ -613,8 +807,41 @@ namespace UnMachine.EditorTools
             DrawControls();
             DrawChecklist();
             DrawSequence();
+        }
 
-            EditorGUILayout.EndScrollView();
+        /// <summary>
+        /// 씬 열기·Play 진입·팝업처럼 GUI 레이아웃을 깨뜨리는 동작은 이번 OnGUI 가 끝난 뒤 실행한다
+        /// (버튼 안에서 바로 하면 "EndLayoutGroup" 오류가 날 수 있음).
+        /// </summary>
+        private void RunAfterGui(Action action)
+        {
+            EditorApplication.delayCall += () =>
+            {
+                action();
+                if (this != null) // 그 사이 창이 닫혔을 수 있음
+                {
+                    Repaint();
+                }
+            };
+        }
+
+        private static void DrawReadOnlyText(string text)
+        {
+            var style = new GUIStyle(EditorStyles.textArea) { wordWrap = true };
+            float height = style.CalcHeight(new GUIContent(text), Mathf.Max(200f, EditorGUIUtility.currentViewWidth - 30f));
+            EditorGUILayout.SelectableLabel(text, style, GUILayout.Height(height));
+        }
+
+        private static int CountOccurrences(string text, string token)
+        {
+            int count = 0;
+            for (int index = text.IndexOf(token, StringComparison.Ordinal); index >= 0;
+                 index = text.IndexOf(token, index + token.Length, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            return count;
         }
 
         private void DrawStatus()

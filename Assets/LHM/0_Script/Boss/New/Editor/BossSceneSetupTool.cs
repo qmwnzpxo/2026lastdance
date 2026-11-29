@@ -713,6 +713,28 @@ namespace UnMachine.EditorTools
             }
         }
 
+        // ── 통합 테스트 창(BossTestPanel) 에서 부르는 입구 ──
+
+        /// <summary>메뉴 '열린 씬 보스에 v2 연결' 과 같다.</summary>
+        internal static void RunSetup()
+        {
+            Setup();
+        }
+
+        /// <summary>메뉴 '그로기 바 UI 만들기' 와 같다.</summary>
+        internal static void RunCreateGroggyBar()
+        {
+            CreateGroggyBar();
+        }
+
+        /// <summary>연결 상태 검사 결과 문자열 (읽기 전용). 보스를 못 찾으면 안내 문구.</summary>
+        internal static string GetCheckReport()
+        {
+            return TryFindBoss(out BossController boss, out _)
+                ? BuildCheckReport(boss)
+                : "보스(BossController)를 찾지 못했습니다. Hierarchy 에서 보스를 선택하거나 보스가 하나뿐인 씬을 여세요.";
+        }
+
         /// <summary>선택한 오브젝트(또는 부모)의 BossController → 없으면 열린 씬에 하나뿐인 BossController.</summary>
         private static bool TryFindBoss(out BossController boss, out BossAttackPatterns patterns)
         {
@@ -858,8 +880,8 @@ namespace UnMachine.EditorTools
             if (combo != null)
             {
                 CheckRef(builder, combo, "_driver", "  Driver");
-                CheckRef(builder, combo, "_steam", "  Steam (T59, 선택)");
-                CheckRef(builder, combo, "_warningClip", "  Warning Clip (T59, 선택)");
+                CheckOptionalRef(builder, combo, "_steam", "  Steam (T59, 선택)", "임시 증기 사용");
+                CheckOptionalRef(builder, combo, "_warningClip", "  Warning Clip (T59, 선택)", "임시 비프음 사용");
             }
 
             BossGroggyDriver groggy = go.GetComponent<BossGroggyDriver>();
@@ -885,6 +907,15 @@ namespace UnMachine.EditorTools
             SerializedProperty prop = new SerializedObject(target).FindProperty(fieldName);
             bool isSet = prop != null && prop.objectReferenceValue != null;
             builder.AppendLine(isSet ? $"  ✓ {label}" : $"  ✗ {label} 비어 있음");
+        }
+
+        /// <summary>선택 칸: 비어 있어도 실패(✗)가 아니라 대체 동작을 표시 (·).</summary>
+        private static void CheckOptionalRef(
+            StringBuilder builder, Component target, string fieldName, string label, string fallback)
+        {
+            SerializedProperty prop = new SerializedObject(target).FindProperty(fieldName);
+            bool isSet = prop != null && prop.objectReferenceValue != null;
+            builder.AppendLine(isSet ? $"  ✓ {label}" : $"  · {label} 비어 있음 → {fallback}");
         }
 
         private static void CheckBool(StringBuilder builder, Component target, string fieldName, string label)

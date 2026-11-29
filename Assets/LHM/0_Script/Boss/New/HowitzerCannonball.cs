@@ -26,6 +26,37 @@ public class HowitzerCannonball : MonoBehaviour
     [Tooltip("착탄 폭발 시 재생할 사운드")]
     [SerializeField] private AudioClip explosionSound;
 
+    [Header("연출 (2026-11-30)")]
+    [Tooltip("상승·낙하 동안 연기 꼬리 (코드 생성 임시 파티클). 포탄이 터진 뒤에도 연기는 흩어지며 사라진다")]
+    [SerializeField] private bool smokeTrail = true;
+    [SerializeField] private Color smokeTrailColor = new Color(0.75f, 0.75f, 0.75f, 0.7f);
+    [Tooltip("착탄 폭발 화면 흔들림 시간(초). 〔임시값〕")]
+    [SerializeField] private float explosionShakeSeconds = 0.18f;
+    [Tooltip("착탄 폭발 화면 흔들림 세기. 〔임시값〕 P1 착지(0.6)보다 약하게")]
+    [SerializeField] private float explosionShakeMagnitude = 0.22f;
+
+    [Header("탄종 외형 — 공중 폭발탄 구분 (2026-11-30)")]
+    [Tooltip("공중 폭발탄(AirBurst, 땅에 닿기 전 터짐) 몸체 색. 일반·바운스는 프리팹 색 그대로")]
+    [SerializeField] private Color airBurstTint = new Color(0.35f, 0.95f, 1f, 1f);
+    [Tooltip("공중 폭발탄의 빛나는 테두리 색 (포탄 모양 그대로, 깜빡임)")]
+    [SerializeField] private Color airBurstGlowColor = new Color(0.5f, 1f, 1f, 0.85f);
+    [Tooltip("테두리 크기 배율 (1.25 = 포탄보다 25% 크게)")]
+    [SerializeField] private float airBurstGlowScale = 1.35f;
+    [Tooltip("테두리 깜빡임 횟수(초당)")]
+    [SerializeField] private float airBurstBlinkPerSecond = 6f;
+    [Tooltip("공중 폭발탄 연기 꼬리 색")]
+    [SerializeField] private Color airBurstSmokeColor = new Color(0.45f, 0.9f, 1f, 0.75f);
+
+    // 연기 꼬리: 포탄과 별개 루트 오브젝트 (포탄이 꺼져도 남은 연기가 바로 사라지지 않게). LateUpdate 에서 위치를 따라간다
+    private ParticleSystem _smokeTrail;
+
+    // 탄종 외형: 몸체 스프라이트 원래 색 + 공중 폭발탄 테두리 (자식, 처음 쓸 때 생성)
+    private SpriteRenderer _bodySprite;
+    private Color _bodyBaseColor = Color.white;
+    private bool _hasBodyBaseColor;
+    private SpriteRenderer _airBurstGlow;
+    private float _glowTime;
+
 
     private HowitzerState currentState = HowitzerState.Idle;
     private Rigidbody2D rb2d;
@@ -63,6 +94,150 @@ public class HowitzerCannonball : MonoBehaviour
         rb2d = GetComponent<Rigidbody2D>();
     }
 
+    private void LateUpdate()
+    {
+        // 연기 꼬리가 포탄을 따라감 (포탄 이동 코루틴이 끝난 뒤 위치)
+        if (_smokeTrail != null && _smokeTrail.isEmitting)
+        {
+            _smokeTrail.transform.position = transform.position;
+        }
+
+        UpdateAirBurstGlow();
+    }
+
+    /// <summary>
+    /// (2026-11-30) 탄종 외형 적용: 공중 폭발탄 = 청록 몸체 + 깜빡이는 테두리 (+ StartSmokeTrail 의 청록 연기).
+    /// 일반·바운스 = 프리팹 원래 색, 테두리 없음.
+    /// </summary>
+    private void ApplyAmmoLook()
+    {
+        if (_bodySprite == null)
+        {
+            _bodySprite = GetComponentInChildren<SpriteRenderer>();
+        }
+
+        if (_bodySprite == null)
+        {
+            return;
+        }
+
+        if (!_hasBodyBaseColor)
+        {
+            _bodyBaseColor = _bodySprite.color; // 프리팹 원래 색 (howitzer_missile_0 = 빨강)
+            _hasBodyBaseColor = true;
+        }
+
+        bool isAirBurst = ammoType == HowitzerAmmoType.AirBurst;
+        _bodySprite.color = isAirBurst ? airBurstTint : _bodyBaseColor;
+
+        if (!isAirBurst)
+        {
+            if (_airBurstGlow != null) _airBurstGlow.enabled = false;
+            return;
+        }
+
+        if (_airBurstGlow == null)
+        {
+            var go = new GameObject("AirBurstGlow (임시)");
+            go.transform.SetParent(_bodySprite.transform, false);
+            _airBurstGlow = go.AddComponent<SpriteRenderer>();
+            Material silhouette = UnMachine.Boss.BossFx.SilhouetteMaterial; // 포탄 모양 그대로 단색
+            if (silhouette != null)
+            {
+                _airBurstGlow.sharedMaterial = silhouette;
+            }
+        }
+
+        _airBurstGlow.transform.localPosition = Vector3.zero;
+        _airBurstGlow.transform.localRotation = Quaternion.identity;
+        _airBurstGlow.transform.localScale = Vector3.one * airBurstGlowScale;
+        _airBurstGlow.sortingLayerID = _bodySprite.sortingLayerID;
+        _airBurstGlow.sortingOrder = _bodySprite.sortingOrder - 1; // 몸체 뒤 = 테두리처럼 보임
+        _airBurstGlow.enabled = true;
+        _glowTime = 0f;
+        UpdateAirBurstGlow();
+    }
+
+    private void UpdateAirBurstGlow()
+    {
+        if (_airBurstGlow == null || !_airBurstGlow.enabled || _bodySprite == null)
+        {
+            return;
+        }
+
+        _glowTime += Time.deltaTime;
+        _airBurstGlow.sprite = _bodySprite.sprite; // 애니메이션되는 스프라이트도 따라감
+        _airBurstGlow.flipX = _bodySprite.flipX;
+        _airBurstGlow.flipY = _bodySprite.flipY;
+        float blink = 0.5f + 0.5f * Mathf.Sin(_glowTime * airBurstBlinkPerSecond * 2f * Mathf.PI);
+        Color color = airBurstGlowColor;
+        color.a *= Mathf.Lerp(0.3f, 1f, blink);
+        _airBurstGlow.color = color;
+    }
+
+    /// <summary>풀 반환 시 원래 외형으로.</summary>
+    private void ResetAmmoLook()
+    {
+        if (_bodySprite != null && _hasBodyBaseColor)
+        {
+            _bodySprite.color = _bodyBaseColor;
+        }
+
+        if (_airBurstGlow != null)
+        {
+            _airBurstGlow.enabled = false;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (_smokeTrail != null)
+        {
+            Destroy(_smokeTrail.gameObject);
+        }
+    }
+
+    /// <summary>(2026-11-30) 연기 꼬리 시작. 1개 만들어 재사용.</summary>
+    private void StartSmokeTrail()
+    {
+        if (!smokeTrail)
+        {
+            return;
+        }
+
+        if (_smokeTrail == null)
+        {
+            _smokeTrail = UnMachine.Boss.BossFx.CreateTrail(
+                "CannonballSmoke (임시)", smokeTrailColor, 30f,
+                new Vector2(0.2f, 0.6f), new Vector2(0.25f, 0.5f), new Vector2(0.5f, 0.9f),
+                -0.05f, Vector2.up, 20f, 4);
+        }
+
+        if (_smokeTrail != null)
+        {
+            // 탄종별 연기 색 (공중 폭발탄 = 청록)
+            ParticleSystem.MainModule main = _smokeTrail.main;
+            main.startColor = ammoType == HowitzerAmmoType.AirBurst ? airBurstSmokeColor : smokeTrailColor;
+            _smokeTrail.transform.position = transform.position;
+            _smokeTrail.Play(true);
+        }
+    }
+
+    /// <summary>연기 꼬리 방출만 멈춤 (남은 연기는 수명대로 사라짐).</summary>
+    private void StopSmokeTrail()
+    {
+        if (_smokeTrail != null)
+        {
+            _smokeTrail.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
+    /// <summary>(2026-11-30) 착탄 화면 흔들림.</summary>
+    private void PlayExplosionShake()
+    {
+        UnMachine.Boss.BossFx.Shake(explosionShakeSeconds, explosionShakeMagnitude);
+    }
+
     /// <summary>
     /// 수직 상승 시작
     /// </summary>
@@ -71,7 +246,8 @@ public class HowitzerCannonball : MonoBehaviour
         targetHeight = target;
         riseSpeed = speed;
         currentState = HowitzerState.Rising;
-        
+        StartSmokeTrail();
+
         if (currentCoroutine != null)
         {
             StopCoroutine(currentCoroutine);
@@ -227,6 +403,8 @@ public class HowitzerCannonball : MonoBehaviour
     /// </summary>
     private void Explode()
     {
+        PlayExplosionShake(); // 착탄 흔들림 (2026-11-30)
+
         // 폭발 이펙트
         if (explosionEffect != null)
         {
@@ -276,6 +454,8 @@ public class HowitzerCannonball : MonoBehaviour
     /// </summary>
     private void ExecuteAirBurst()
     {
+        PlayExplosionShake(); // 착탄 흔들림 (2026-11-30)
+
         // 폭발 이펙트
         if (explosionEffect != null)
         {
@@ -336,6 +516,8 @@ public class HowitzerCannonball : MonoBehaviour
     /// </summary>
     private void ExecuteBounceBlast()
     {
+        PlayExplosionShake(); // 착탄 흔들림 (2026-11-30)
+
         // 폭발 이펙트
         if (explosionEffect != null)
         {
@@ -446,9 +628,13 @@ public class HowitzerCannonball : MonoBehaviour
     /// <summary>
     /// 탄종 설정
     /// </summary>
+    /// <summary>현재 탄종 (경고 마커 색 구분용, 2026-11-30).</summary>
+    public HowitzerAmmoType AmmoType => ammoType;
+
     public void SetAmmoType(HowitzerAmmoType type)
     {
         ammoType = type;
+        ApplyAmmoLook(); // 공중 폭발탄 외형 구분 (2026-11-30)
     }
 
     /// <summary>
@@ -522,6 +708,9 @@ public class HowitzerCannonball : MonoBehaviour
 
     private void OnDisable()
     {
+        StopSmokeTrail(); // 풀 반환·착탄·전환 회수 모두
+        ResetAmmoLook();
+
         // 상태 초기화 (풀 반환 시)
         currentState = HowitzerState.Idle;
 

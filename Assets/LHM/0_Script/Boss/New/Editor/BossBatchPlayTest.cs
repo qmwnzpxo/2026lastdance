@@ -22,6 +22,27 @@ namespace UnMachine.EditorTools
         private const string ActiveKey = "UnMachine.BossBatchPlay.Active";
         private const string ReloadSceneKey = "UnMachine.BossBatchPlay.ReloadScene"; // 끝나고 다시 열 씬 (메모리 연결 버림)
         private const string ResultKey = "UnMachine.BossBatchPlay.Result";           // Play 종료 후 팝업에 쓸 결과
+        private const string LastReportKey = "UnMachine.BossBatchPlay.LastReport";   // 통합 창에 보여 줄 마지막 보고서
+
+        // ── 통합 테스트 창(BossTestPanel) 에서 부르는 입구 ──
+
+        /// <summary>자동 플레이 테스트가 진행 중인지.</summary>
+        internal static bool IsRunning => SessionState.GetBool(ActiveKey, false);
+
+        /// <summary>마지막 자동 플레이 보고서 (에디터 세션 동안 유지). 없으면 빈 문자열.</summary>
+        internal static string LastReport => SessionState.GetString(LastReportKey, "");
+
+        /// <summary>메뉴 '자동 플레이 테스트 (열린 씬)' 과 같다.</summary>
+        internal static void StartOpenSceneTest()
+        {
+            RunOpenScene();
+        }
+
+        /// <summary>메뉴 '자동 플레이 테스트 (Chapter_1_Boss)' 와 같다.</summary>
+        internal static void StartChapter1Test()
+        {
+            RunChapter1InEditor();
+        }
         private const string OpenSceneMenu = "UnMachine/Boss Test/자동 플레이 테스트 (열린 씬)";
         private const string Chapter1Menu = "UnMachine/Boss Test/자동 플레이 테스트 (Chapter_1_Boss)";
         private const string ScenePath = "Assets/Scenes_Main/Chapter_1_Boss.unity";
@@ -40,11 +61,28 @@ namespace UnMachine.EditorTools
         private static Vector2 _playerOriginalPosition;
         private static int _brakeLogs;
 
+        // 연출 확인 (2026-11-30): 걷기 애니·발걸음, 점프 도약(애니·부스터)·착지 애니, 돌진 예고 띠
+        private static int _walkLogs;
+        private static bool _isWalkAnimSeen;
+        private static int _launchFxOk;
+        private static int _landAnimOk;
+        private static int _chargeWarningLogs;
+        private static int _chargeFxLogs;
+        private static bool _isChargeFxComplete;
+        private static int _stompWarningLogs;
+        private static int _stompFxLogs;
+
         // 피격 단계 (T35): 보스가 맞을 수 있을 때 TakeDamage(1) → 히트스톱·흰색 번쩍임·복원 확인
         private const string HitWhiteShaderName = "GUI/Text Shader";
-        private const double HitCheckDelay = 0.5;
+        // 점멸은 코루틴(게임 프레임) 기준 → 실제 시간만 보면 에디터가 포커스를 잃어 프레임이 낮을 때 오판 (2026-11-30).
+        // 게임 시간 0.4초(점멸 0.2초 + 여유) 와 12프레임(대기 6번 + 여유) 이 둘 다 지난 뒤 검사, 실제 3초면 강제 검사.
+        private const float HitCheckGameSeconds = 0.4f;
+        private const int HitCheckFrames = 12;
+        private const double HitCheckMaxRealSeconds = 3.0;
         private static bool _hasHit;
         private static double _hitAt;
+        private static float _hitGameTime;
+        private static int _hitFrame;
         private static int _damageLogs;
         private static int _damageLogsBeforeHit;
         private static bool _isHitStopObserved;
@@ -99,10 +137,26 @@ namespace UnMachine.EditorTools
             }
 
             Hook();
+            if (SessionState.GetBool(ActiveKey, false) && !EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                // 진행 중이었는데 Edit 모드에서 도메인이 다시 로드됨 = Play 가 도중에 끝남 (Play 중 스크립트 변경 → 재컴파일, Stop 등)
+                MarkInterrupted("Play 가 도중에 종료됨 — Play 중 스크립트가 바뀌어 재컴파일됐거나 Stop 을 눌렀습니다. 다시 실행하세요.");
+                EditorApplication.delayCall += OnBackToEditMode;
+                return;
+            }
+
             if (EditorApplication.isPlaying && SessionState.GetBool(ActiveKey, false))
             {
                 BeginRun();
             }
+        }
+
+        /// <summary>중단 처리: 진행 끝 표시 + 팝업 문구 + 통합 창 보고서에 이유를 남긴다.</summary>
+        private static void MarkInterrupted(string reason)
+        {
+            SessionState.SetBool(ActiveKey, false);
+            SessionState.SetString(ResultKey, "✗ 중단: " + reason);
+            SessionState.SetString(LastReportKey, $"[{DateTime.Now:HH:mm}] [BatchPlay] ✗ 중단 — {reason}\n결과: 실패 (중단)");
         }
 
         // ───────────────────────── 에디터 메뉴 ─────────────────────────
@@ -125,6 +179,28 @@ namespace UnMachine.EditorTools
                     "이 씬의 보스에 v2 흐름이 연결되어 있지 않습니다.\n" +
                     "'UnMachine/Boss Setup/열린 씬 보스에 v2 연결' 을 먼저 실행하거나,\n" +
                     "'자동 플레이 테스트 (Chapter_1_Boss)' 메뉴를 쓰세요 (메모리에서만 연결).",
+                    "확인");
+                return;
+            }
+
+            // 연결이 덜 된 씬(참조 누락 → Driver 비활성 → 레거시 BT)이면 시작하지 않는다 (2026-11-30 Test_Boss 에서 P1 무한 대기)
+            Selection.activeGameObject = bosses[0].gameObject;
+            string check = BossSceneSetupTool.GetCheckReport();
+            if (check.Contains("✗"))
+            {
+                var missing = new StringBuilder();
+                foreach (string line in check.Split('\n'))
+                {
+                    if (line.Contains("✗"))
+                    {
+                        missing.AppendLine(line.Trim());
+                    }
+                }
+
+                EditorUtility.DisplayDialog(
+                    "보스 자동 플레이 테스트",
+                    "이 씬은 연결이 덜 되어 있어 v2 흐름이 켜지지 않습니다:\n\n" + missing +
+                    "\n통합 창 ① 준비 → 'v2 연결' 을 누른 뒤 다시 실행하세요.",
                     "확인");
                 return;
             }
@@ -226,9 +302,8 @@ namespace UnMachine.EditorTools
         {
             if (SessionState.GetBool(ActiveKey, false))
             {
-                // 테스트 도중 사용자가 Play 를 멈춤
-                SessionState.SetBool(ActiveKey, false);
-                SessionState.SetString(ResultKey, "중간에 Play 가 종료되어 결과가 없습니다.");
+                // 테스트 도중 Play 가 멈춤 (Stop, 또는 Play 중 스크립트 변경으로 재컴파일)
+                MarkInterrupted("Play 가 도중에 종료됨 — Stop 을 눌렀거나 Play 중 스크립트가 바뀌었습니다. 다시 실행하세요.");
             }
 
             string reload = SessionState.GetString(ReloadSceneKey, "");
@@ -286,6 +361,10 @@ namespace UnMachine.EditorTools
             _damageLogs = _damageLogsBeforeHit = 0;
             _isLiftingPlayer = false;
             _brakeLogs = 0;
+            _walkLogs = _launchFxOk = _landAnimOk = _chargeWarningLogs = _chargeFxLogs = 0;
+            _isChargeFxComplete = false;
+            _stompWarningLogs = _stompFxLogs = 0;
+            _isWalkAnimSeen = false;
             _hitResult = "(실행 안 됨)";
             _errors = 0;
             ErrorSamples.Clear();
@@ -365,7 +444,17 @@ namespace UnMachine.EditorTools
             switch (_step)
             {
                 case Step.WaitBattle:
-                    return _driver.IsRunning;
+                    // 등장이 끝났는데 v2 가 꺼져 있으면(Driver 준비 실패 → 레거시 BT) 기다려도 소용없음 → 바로 실패 보고서
+                    if (_boss.GetCurrentState() != BossState.Appearing && !_boss.DebugIsFlowV2Active)
+                    {
+                        StepLog.AppendLine(
+                            "✗ v2 흐름이 꺼져 있음 — BossFlowDriver 준비 실패로 레거시 BT 로 동작 중. " +
+                            "통합 창 ① 준비 → '연결 상태 검사' 로 ✗ 항목 확인 → 'v2 연결' (Console 의 [BossFlowDriver] 오류 참고)");
+                        Finish();
+                        return false;
+                    }
+
+                    return _boss.DebugIsFlowV2Active && _driver.IsRunning;
                 case Step.P1:
                     return _landings > _baseline;
                 case Step.Hit:
@@ -530,11 +619,15 @@ namespace UnMachine.EditorTools
                 _isHitStopObserved = UnMachine.Core.GameClock.IsHitStopped;
                 _isWhiteObserved = CountWhiteOrHidden(out _) > 0;
                 _hitAt = now;
+                _hitGameTime = Time.time;
+                _hitFrame = Time.frameCount;
                 _hasHit = true;
                 return false;
             }
 
-            if (now < _hitAt + HitCheckDelay)
+            bool isBlinkWindowOver = Time.time >= _hitGameTime + HitCheckGameSeconds
+                                     && Time.frameCount >= _hitFrame + HitCheckFrames;
+            if (!isBlinkWindowOver && now < _hitAt + HitCheckMaxRealSeconds)
             {
                 _isWhiteObserved |= CountWhiteOrHidden(out _) > 0;
                 return false;
@@ -544,7 +637,8 @@ namespace UnMachine.EditorTools
             bool isDamaged = _damageLogs > _damageLogsBeforeHit;
             _isHitOk = isDamaged && _isHitStopObserved && _isWhiteObserved && stuck == 0;
             _hitResult = $"피해 로그 {(isDamaged ? "O" : "X")} · 히트스톱 {(_isHitStopObserved ? "O" : "X")} · " +
-                         $"흰색 번쩍임 {(_isWhiteObserved ? "O" : "X")} · 0.5초 뒤 흰색/숨김 남음 {stuck}/{total}";
+                         $"흰색 번쩍임 {(_isWhiteObserved ? "O" : "X")} · 점멸 뒤(게임 {Time.time - _hitGameTime:F2}초 · " +
+                         $"{Time.frameCount - _hitFrame}프레임) 흰색/숨김 남음 {stuck}/{total}";
             return true;
         }
 
@@ -611,10 +705,43 @@ namespace UnMachine.EditorTools
             {
                 _brakeLogs++;
             }
+            else if (message.StartsWith("[BossWalkFx] 걷기 시작", StringComparison.Ordinal))
+            {
+                _walkLogs++;
+                _isWalkAnimSeen |= message.Contains("Walk 애니 O");
+            }
+            else if (message.StartsWith("[Boss] 돌진 예고 띠 ON", StringComparison.Ordinal))
+            {
+                _chargeWarningLogs++;
+            }
+            else if (message.StartsWith("[ChargeFx] 점화", StringComparison.Ordinal))
+            {
+                _chargeFxLogs++;
+                _isChargeFxComplete |= !message.Contains("없음");
+            }
+            else if (message.StartsWith("[Boss] 짓밟기 예고 범위 ON", StringComparison.Ordinal))
+            {
+                _stompWarningLogs++;
+            }
+            else if (message.StartsWith("[Boss] OnStompImpact", StringComparison.Ordinal) && message.Contains("바닥 섬광 O"))
+            {
+                _stompFxLogs++;
+            }
+            else if (message.StartsWith("[JumpSlam] 도약", StringComparison.Ordinal))
+            {
+                if (message.Contains("애니 O") && message.Contains("부스터 O"))
+                {
+                    _launchFxOk++;
+                }
+            }
             else if (message.StartsWith("[JumpSlam] 착지", StringComparison.Ordinal))
             {
                 _landings++;
                 _lastLanding = message;
+                if (message.Contains("착지 애니 O"))
+                {
+                    _landAnimOk++;
+                }
             }
             else if (message.StartsWith("[BossShockwave] 플레이어 적중", StringComparison.Ordinal))
             {
@@ -736,6 +863,13 @@ namespace UnMachine.EditorTools
             }
 
             Check(_landings > 0, $"P1 착지 {_landings}회 (마지막: {_lastLanding})");
+            Check(_launchFxOk > 0, $"점프 도약 연출 (Jumping 애니 + 부스터) {_launchFxOk}회");
+            Check(_landAnimOk > 0, $"착지 Lending 애니 {_landAnimOk}회");
+            Check(_walkLogs > 0 && _isWalkAnimSeen, $"휴식 걷기 연출 {_walkLogs}회 · Walk 애니 {(_isWalkAnimSeen ? "O" : "X")}");
+            Check(_chargeWarningLogs > 0, $"돌진 예고 띠 {_chargeWarningLogs}회");
+            Check(_chargeFxLogs > 0 && _isChargeFxComplete, $"돌진 코드 연출 (잔상·속도선·앞 파동) {_chargeFxLogs}회");
+            Check(_stompWarningLogs > 0, $"짓밟기 예고 범위 {_stompWarningLogs}회");
+            Check(_stompFxLogs > 0, $"짓밟기 내려찍기 연출 (히트스톱·흙먼지·파편·섬광) {_stompFxLogs}회");
             Check(_offscreenDamage == 0, $"화면 밖 피해 {_offscreenDamage} (플레이어가 공격하지 않으므로 참고용)");
             r.AppendLine($"  · 충격파 적중 {_shockwaveHits}회 (플레이어가 그림자 안에 서 있으면 0 이 정상)");
             Check(_isHitOk, $"T35 피격: {_hitResult}");
@@ -766,6 +900,7 @@ namespace UnMachine.EditorTools
             r.AppendLine($"[BatchPlay] 결과: 실패 {fails}, 소요 {EditorApplication.timeSinceStartup - _startTime:F0}초");
             string report = r.ToString();
             Debug.Log(report);
+            SessionState.SetString(LastReportKey, $"[{DateTime.Now:HH:mm}] " + report);
 
             SessionState.SetBool(ActiveKey, false);
             EditorApplication.update -= Tick;

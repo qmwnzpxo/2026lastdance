@@ -90,6 +90,89 @@ public class BossAttackPatterns : MonoBehaviour
     // Boss.controller 의 Brake 상태 (전이 파라미터 없음 → Animator.Play 로 직접 재생)
     private static readonly int BrakeStateHash = Animator.StringToHash("Brake");
 
+    [Header("돌진 예고·연출 (2026-11-30)")]
+    [Tooltip("돌진 예고 동안 돌진 경로(판정 높이 × 벽까지)를 반투명 띠로 표시")]
+    [SerializeField] private bool chargeWarningEnabled = true;
+    [SerializeField] private Color chargeWarningColor = new Color(1f, 0.15f, 0.15f, 0.4f);
+    [Tooltip("예고 띠 깜빡임 횟수(초당)")]
+    [SerializeField] private float chargeWarningBlinkPerSecond = 4f;
+    [Tooltip("돌진 피해 판정 = 보스 몸체 콜라이더 전체 (예고 띠와 같은 범위). 끄면 예전 chargeHitBox 위치×스케일 " +
+             "(Chapter_1_Boss 는 보스 루트라 발밑 3×3 이었음)")]
+    [SerializeField] private bool chargeHitUsesBody = true;
+    [Tooltip("짓밟기 피해 판정 = 바라보는 쪽으로 몸 가운데 ~ 몸 앞면 + 전방 거리, 세로는 몸 전체. 끄면 예전 stompHitBox 위치×스케일 " +
+             "(Chapter_1_Boss 는 보스 루트라 발밑 3×3 이었음)")]
+    [SerializeField] private bool stompHitUsesBody = true;
+    [Tooltip("짓밟기 전방 거리 (몸 앞면에서). spec: boss.md 6장 P3 '전방 3 Unit'")]
+    [SerializeField] private float stompForwardRange = 3f;
+    [Tooltip("돌진 최대 거리 (이 거리를 넘으면 정지, 예고 띠 길이 상한). 기존 값 15")]
+    [SerializeField] private float chargeMaxDistance = 15f;
+    [Tooltip("돌진 중 발밑 먼지 꼬리 색 (코드 생성 임시 파티클)")]
+    [SerializeField] private Color chargeDustColor = new Color(0.55f, 0.5f, 0.42f, 0.85f);
+    [Tooltip("벽 충돌 화면 흔들림 시간(초). 〔임시값〕")]
+    [SerializeField] private float chargeWallShakeSeconds = 0.3f;
+    [Tooltip("벽 충돌 화면 흔들림 세기. 〔임시값〕 P1 착지(0.6)보다 조금 약하게")]
+    [SerializeField] private float chargeWallShakeMagnitude = 0.45f;
+
+    [Header("돌진 코드 연출 (2026-11-30, 기존 빔·BOO 프리팹 대신)")]
+    [Tooltip("켜면 chargeEffectPrefab·chargeSurroundEffectPrefab 대신 코드 연출: 점화 불똥 · 보스 실루엣 잔상 · 몸 높이 속도선 · 몸 앞 공기 파동. 끄면 예전 프리팹")]
+    [SerializeField] private bool useCodeChargeFx = true;
+    [Tooltip("잔상 남기는 간격(초)")]
+    [SerializeField] private float chargeAfterimageInterval = 0.04f;
+    [Tooltip("잔상이 사라지는 시간(초)")]
+    [SerializeField] private float chargeAfterimageLifetime = 0.25f;
+    [SerializeField] private Color chargeAfterimageColorStart = new Color(1f, 0.6f, 0.2f, 0.65f);
+    [SerializeField] private Color chargeAfterimageColorEnd = new Color(1f, 0.15f, 0.1f, 0.35f);
+    [SerializeField] private Color chargeSpeedLineColor = new Color(1f, 1f, 1f, 0.55f);
+    [SerializeField] private Color chargeBowWaveColor = new Color(1f, 0.85f, 0.6f, 0.8f);
+    [SerializeField] private Color chargeIgnitionColor = new Color(1f, 0.7f, 0.25f, 1f);
+    [Tooltip("점화 순간 흔들림 세기. 〔임시값〕")]
+    [SerializeField] private float chargeIgnitionShake = 0.15f;
+
+    private UnMachine.Boss.ChargeFx _chargeFx;
+
+    [Header("짓밟기 예고·연출 (2026-11-30)")]
+    [Tooltip("예고 동안 짓밟기 판정 범위를 반투명 박스로 표시 (내려찍는 순간 사라짐)")]
+    [SerializeField] private bool stompWarningEnabled = true;
+    [SerializeField] private Color stompWarningColor = new Color(1f, 0.5f, 0.1f, 0.4f);
+    [Tooltip("범위 박스 깜빡임 횟수(초당) — 시간이 갈수록 빨라짐")]
+    [SerializeField] private float stompWarningBlinkPerSecond = 3f;
+    [Tooltip("내려찍는 순간 히트스톱(초). spec: boss.md 6장 P3 0.05초")]
+    [SerializeField] private float stompHitStopSeconds = 0.05f;
+    [SerializeField] private Color stompDustColor = new Color(0.55f, 0.5f, 0.42f, 0.95f);
+    [SerializeField] private Color stompDebrisColor = new Color(0.35f, 0.3f, 0.27f, 1f);
+    [SerializeField] private Color stompFlashColor = new Color(1f, 0.9f, 0.6f, 0.9f);
+
+    private SpriteRenderer _stompWarning;
+    private bool _isStompWarningVisible;
+    private float _stompWarningShownAt;
+    private ParticleSystem _stompDust;
+    private ParticleSystem _stompDebris;
+    private SpriteRenderer _stompFlash;
+    private float _stompFlashAge = -1f;
+    private float _stompFlashBaseWidth;
+
+    [Header("곡사 발사 연출 (2026-11-30)")]
+    [Tooltip("포탄 1발 발사마다 화면 흔들림 시간(초). 〔임시값〕")]
+    [SerializeField] private float howitzerFireShakeSeconds = 0.08f;
+    [Tooltip("포탄 1발 발사마다 화면 흔들림 세기. 〔임시값〕 반동 느낌만")]
+    [SerializeField] private float howitzerFireShakeMagnitude = 0.12f;
+    [Tooltip("공중 폭발탄이 떨어질 자리의 경고 마커 색 (포탄 외형 청록과 맞춤). 일반·바운스 마커는 원래 색")]
+    [SerializeField] private Color howitzerAirBurstMarkerColor = new Color(0.35f, 0.95f, 1f, 1f);
+
+    // 돌진 예고 띠·먼지 (코드 생성, 1개씩 재사용)
+    private SpriteRenderer _chargeWarning;
+    private bool _isChargeWarningVisible;
+    private Collider2D _bodyCollider;
+    private Vector2 _lastChargeHitCenter;
+    private Vector2 _lastChargeHitSize;
+    private float _lastChargeHitTime = -1f;
+    private Vector2 _lastStompHitCenter;
+    private Vector2 _lastStompHitSize;
+    private float _lastStompHitTime = -1f;
+    private readonly RaycastHit2D[] _chargeRayHits = new RaycastHit2D[8];
+    private ParticleSystem _chargeDustTrail;
+    private ParticleSystem _chargeWallDust;
+
     [Header("드론 소환 설정")]
     [SerializeField] private float droneSpawnAnticipationTime = 0.4f;
 
@@ -154,6 +237,40 @@ public class BossAttackPatterns : MonoBehaviour
 
     /// <summary>(v2 P1 착지 연출 기본값, T51) 짓밟기 충격 이펙트 프리팹. 없으면 null.</summary>
     public GameObject StompEffectPrefab => stompEffectPrefab;
+
+    // Animator 에 실제로 있는 파라미터 (처음 쓸 때 1회 수집). 없는 이름을 부르면 매번 경고가 나서 걸러낸다 (2026-11-30)
+    private HashSet<int> _animatorParameterHashes;
+
+    private bool HasAnimatorParameter(int hash)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return false;
+
+        if (_animatorParameterHashes == null)
+        {
+            _animatorParameterHashes = new HashSet<int>();
+            foreach (AnimatorControllerParameter parameter in animator.parameters)
+                _animatorParameterHashes.Add(parameter.nameHash);
+        }
+
+        return _animatorParameterHashes.Contains(hash);
+    }
+
+    /// <summary>Animator 에 그 Trigger 가 있을 때만 켠다 (레거시가 대소문자 둘 다 부르는 곳의 경고 방지).</summary>
+    private void SetTriggerIfExists(string name)
+    {
+        int hash = Animator.StringToHash(name);
+        if (HasAnimatorParameter(hash))
+            animator.SetTrigger(hash);
+    }
+
+    /// <summary>Animator 에 그 Trigger 가 있을 때만 리셋한다.</summary>
+    private void ResetTriggerIfExists(string name)
+    {
+        int hash = Animator.StringToHash(name);
+        if (HasAnimatorParameter(hash))
+            animator.ResetTrigger(hash);
+    }
 
     /// <summary>(v2 콤보 C1, T57) 마지막 돌진이 플레이어를 맞혔는지.</summary>
     public bool LastChargeHitPlayer { get; private set; }
@@ -242,14 +359,20 @@ public class BossAttackPatterns : MonoBehaviour
             animator.ResetTrigger("CannonAnticipation");
             animator.ResetTrigger("ChargeAnticipation");
             animator.ResetTrigger("DroneSpawnAnticipation");
-            animator.ResetTrigger("stopHowitzer");
+            ResetTriggerIfExists("stopHowitzer"); // Boss.controller 엔 대문자 StopHowitzer 만 있음
             animator.ResetTrigger("StopHowitzer");
-            animator.ResetTrigger("AttackStart");
+            ResetTriggerIfExists("AttackStart");
         }
 
         // 물리 속도 강제 정지 (Charge 도중 중단 시 관성 남음 방지)
         if (rb2d != null)
             rb2d.linearVelocity = Vector2.zero;
+
+        // 돌진·짓밟기 예고와 연출 정리 (2026-11-30)
+        HideStompWarning();
+        HideChargeWarning();
+        StopChargeDust();
+        _chargeFx?.End();
 
         // Facing 잠금 해제 (Charge 도중 중단 시 _facingLocked 고착 방지)
         if (bossController != null)
@@ -384,11 +507,11 @@ public class BossAttackPatterns : MonoBehaviour
             animator.ResetTrigger("CannonAnticipation");
             animator.ResetTrigger("ChargeAnticipation");
             animator.ResetTrigger("DroneSpawnAnticipation");
-            animator.ResetTrigger("stopHowitzer");
+            ResetTriggerIfExists("stopHowitzer"); // Boss.controller 엔 대문자 StopHowitzer 만 있음
             animator.ResetTrigger("StopHowitzer");
 
             animator.SetInteger("AttackType", (int)pattern);
-            animator.SetTrigger("AttackStart");
+            SetTriggerIfExists("AttackStart"); // Boss.controller 에 없으면 건너뜀 (경고 방지)
         }
 
         switch (pattern)
@@ -466,6 +589,9 @@ public class BossAttackPatterns : MonoBehaviour
         {
             animator.SetTrigger("StompAnticipation");
         }
+
+        // 짓밟기 범위 예고 (v2 예고 상태부터 이미 켜져 있을 수 있음 — C1 처럼 예고 없이 들어오면 여기서 켬)
+        ShowStompWarning();
 
         // 클립 길이 자동 조회 (폴백: 인스펙터 stompAnticipationTime)
         float anticipationDur = GetClipLength(animator, "Boss_Stomp_Anticipation");
@@ -648,7 +774,8 @@ public class BossAttackPatterns : MonoBehaviour
                     audioSource.PlayOneShot(howitzerFireSound);
                 }
 
-
+                // 발사 반동 흔들림 (2026-11-30)
+                UnMachine.Boss.BossFx.Shake(howitzerFireShakeSeconds, howitzerFireShakeMagnitude);
 
                 // HowitzerCannonball 컴포넌트 확인
                 HowitzerCannonball howitzerCannonball = cannonball.GetComponent<HowitzerCannonball>();
@@ -713,7 +840,7 @@ public class BossAttackPatterns : MonoBehaviour
             // (이 컴포넌트의 ForceStopAllPatterns 로 끊기지 않게. 전환·사망 시 ClearAllActiveProjectiles 가 멈춘다)
             if (animator != null)
             {
-                animator.SetTrigger("stopHowitzer");
+                SetTriggerIfExists("stopHowitzer");
                 animator.SetTrigger("StopHowitzer");
             }
 
@@ -780,6 +907,14 @@ public class BossAttackPatterns : MonoBehaviour
             {
                 marker.transform.position = targetPos;
                 warningMarkers.Add(marker);
+
+                // 공중 폭발탄 자리 마커는 청록 (포탄 외형과 같은 색, 2026-11-30). 마커 i = 포탄 i 의 낙하 지점
+                if (i < cannonballs.Count && cannonballs[i] != null
+                    && cannonballs[i].TryGetComponent(out HowitzerCannonball shell)
+                    && shell.AmmoType == HowitzerAmmoType.AirBurst)
+                {
+                    bossController.TintWarningMarker(marker, howitzerAirBurstMarkerColor);
+                }
             }
         }
 
@@ -822,7 +957,7 @@ public class BossAttackPatterns : MonoBehaviour
         // 애니메이터가 루프 자세를 풀고 Idle로 돌아가게 합니다.
         if (setStopTrigger && animator != null)
         {
-            animator.SetTrigger("stopHowitzer");
+            SetTriggerIfExists("stopHowitzer");
             animator.SetTrigger("StopHowitzer");
         }
     }
@@ -916,13 +1051,19 @@ public class BossAttackPatterns : MonoBehaviour
             animator.SetTrigger("ChargeAnticipation");
         }
 
+        // 돌진 경로 예고 (v2 예고 상태부터 이미 켜져 있을 수 있음 — C4 처럼 예고 없이 들어오면 여기서 켬)
+        ShowChargeWarning();
+
         yield return new WaitForSeconds(0.3f);
 
         // 플레이어 방향 계산 (X축 부호만 사용)
         // normalize()를 쓰면 플레이어가 위에 있을 때 direction.x 가 0에 수렴해
         // 부동소수점 오차로 부호가 뒤집혀 반대 방향으로 돌진하는 버그가 발생함.
         if (player == null)
+        {
+            HideChargeWarning();
             yield break;
+        }
 
         float chargeDirectionX = player.position.x >= transform.position.x ? 1f : -1f;
         float chargeSpeed = bossController != null ? bossController.GetBoosterJumpSpeed() : 10f;
@@ -943,7 +1084,7 @@ public class BossAttackPatterns : MonoBehaviour
 
         // 돌진 이펙트 생성 및 부착 (보스를 따라가도록 부모 지정)
         GameObject chargeFX = null;
-        if (chargeEffectPrefab != null && chargeEffectSpawnPoint != null)
+        if (!useCodeChargeFx && chargeEffectPrefab != null && chargeEffectSpawnPoint != null)
         {
             chargeFX = Instantiate(chargeEffectPrefab, chargeEffectSpawnPoint.position, Quaternion.identity, chargeEffectSpawnPoint);
             chargeFX.SetActive(true);
@@ -951,7 +1092,7 @@ public class BossAttackPatterns : MonoBehaviour
 
         // 보스 주변을 감싸는 추가 이펙트 생성 및 부착
         GameObject chargeSurroundFX = null;
-        if (chargeSurroundEffectPrefab != null)
+        if (!useCodeChargeFx && chargeSurroundEffectPrefab != null)
         {
             // 빈 오브젝트(SpawnPoint)가 지정되어 있으면 그 위치와 각도에 180도 회전을 더하고, 없으면 보스 위치 + 180도 회전 기준
             if (chargeSurroundEffectSpawnPoint != null)
@@ -983,7 +1124,13 @@ public class BossAttackPatterns : MonoBehaviour
             audioSource.Play();
         }
 
-
+        // 달리기 시작 = 예고 끝 → 예고 띠 끄고 발밑 먼지 꼬리 (2026-11-30)
+        HideChargeWarning();
+        StartChargeDust(chargeDirectionX);
+        if (useCodeChargeFx)
+        {
+            GetChargeFx().Begin(chargeDirectionX); // 점화·잔상·속도선·앞 파동
+        }
 
         while (isCharging && !hasHitWall)
         {
@@ -994,8 +1141,8 @@ public class BossAttackPatterns : MonoBehaviour
                 break;
             }
 
-            // 최대 거리 체크 (15m 초과 시 종료)
-            if (Vector3.Distance(transform.position, startPosition) > 15f)
+            // 최대 거리 체크 (chargeMaxDistance 초과 시 종료, 기본 15 — 예고 띠 길이와 같은 값)
+            if (Vector3.Distance(transform.position, startPosition) > chargeMaxDistance)
             {
                 Debug.LogWarning("[Boss] 돌진 최대 거리 도달 - 강제 종료");
                 break;
@@ -1056,6 +1203,9 @@ public class BossAttackPatterns : MonoBehaviour
             rb2d.linearVelocity = Vector2.zero;
         }
 
+        StopChargeDust();
+        _chargeFx?.End();
+
         // 돌진 사운드 정지
         if (audioSource != null && audioSource.clip == chargeSound)
         {
@@ -1083,6 +1233,7 @@ public class BossAttackPatterns : MonoBehaviour
             LastChargeHitWallBeforePass = !hasPassedPlayer; // v2 C1 예외 (T57)
             Debug.Log("[Boss] 돌진 벽 충돌 - 스턴 시작");
             ChargeHitWall?.Invoke(); // v2 그로기 +25 (T61)
+            PlayChargeWallImpact(chargeDirectionX); // 벽 쪽 먼지 폭발 + 흔들림 (2026-11-30)
 
             // 충돌 이펙트 (필요시 추가)
             // 스턴 애니메이션 트리거
@@ -1100,6 +1251,485 @@ public class BossAttackPatterns : MonoBehaviour
         // 돌진 종료 — facing 잠금 해제 (이후 FacePlayer()가 플레이어 방향으로 복귀)
         if (bossController != null)
             bossController.UnlockFacing();
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // 돌진 예고 띠·먼지·벽 충돌 연출 (2026-11-30)
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    /// <summary>
+    /// 돌진 경로 예고 띠를 켠다 (보스 → 플레이어 쪽, 판정 높이 × 벽까지, 깜빡임). 켜져 있는 동안 플레이어 쪽을 따라간다.
+    /// v2 예고(P2·C1)에서 BossFlowDriver 가, 예고 없이 들어오는 돌진(C4)은 Charge() 가 켠다. 달리기 시작하면 꺼진다.
+    /// </summary>
+    public void ShowChargeWarning()
+    {
+        if (!chargeWarningEnabled)
+        {
+            return;
+        }
+
+        if (_chargeWarning == null)
+        {
+            var go = new GameObject("ChargeWarning (임시)");
+            _chargeWarning = go.AddComponent<SpriteRenderer>();
+            _chargeWarning.sprite = UnMachine.Boss.BossFx.WhiteSpriteLeft; // 왼쪽 기준 → 스케일 x 부호로 좌우
+
+            // 보스 스프라이트 바로 뒤에 그린다
+            SpriteRenderer bossSprite = GetComponentInChildren<SpriteRenderer>();
+            if (bossSprite != null)
+            {
+                _chargeWarning.sortingLayerID = bossSprite.sortingLayerID;
+                _chargeWarning.sortingOrder = bossSprite.sortingOrder - 1;
+            }
+        }
+
+        bool wasVisible = _isChargeWarningVisible;
+        _isChargeWarningVisible = true;
+        _chargeWarning.gameObject.SetActive(true);
+        UpdateChargeWarning();
+        if (!wasVisible)
+        {
+            Debug.Log($"[Boss] 돌진 예고 띠 ON (길이 {Mathf.Abs(_chargeWarning.transform.localScale.x):F1})");
+        }
+    }
+
+    /// <summary>돌진 예고 띠를 끈다 (중복 호출 안전).</summary>
+    public void HideChargeWarning()
+    {
+        _isChargeWarningVisible = false;
+        if (_chargeWarning != null)
+        {
+            _chargeWarning.gameObject.SetActive(false);
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (_isChargeWarningVisible)
+        {
+            UpdateChargeWarning();
+        }
+
+        // 먼지 꼬리가 발밑(보스 피벗)을 따라감
+        if (_chargeDustTrail != null && _chargeDustTrail.isEmitting)
+        {
+            _chargeDustTrail.transform.position = transform.position;
+        }
+
+        // 잔상 생성·페이드, 속도선·앞 파동 위치 (돌진 이동과 같은 Time.deltaTime)
+        _chargeFx?.Tick(Time.deltaTime);
+
+        if (_isStompWarningVisible)
+        {
+            UpdateStompWarning();
+        }
+
+        UpdateStompFlash(Time.deltaTime);
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // 짓밟기 예고 범위·내려찍기 연출 (2026-11-30)
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    /// <summary>
+    /// 짓밟기 판정 범위를 반투명 박스로 켠다 (보스가 돌아서면 따라감, 갈수록 빨리 깜빡임). 내려찍는 순간 꺼진다.
+    /// v2 예고(P3)에서 BossFlowDriver 가, 예고 없이 들어오는 짓밟기(C1 두 번째 단계)는 Stomp() 가 켠다.
+    /// </summary>
+    public void ShowStompWarning()
+    {
+        if (!stompWarningEnabled)
+        {
+            return;
+        }
+
+        if (_stompWarning == null)
+        {
+            var go = new GameObject("StompWarning (임시)");
+            _stompWarning = go.AddComponent<SpriteRenderer>();
+            _stompWarning.sprite = UnMachine.Boss.BossFx.WhiteSpriteCenter;
+            SpriteRenderer bossSprite = GetComponentInChildren<SpriteRenderer>();
+            if (bossSprite != null)
+            {
+                _stompWarning.sortingLayerID = bossSprite.sortingLayerID;
+                _stompWarning.sortingOrder = bossSprite.sortingOrder - 1;
+            }
+        }
+
+        if (!_isStompWarningVisible)
+        {
+            _stompWarningShownAt = Time.time;
+            Debug.Log("[Boss] 짓밟기 예고 범위 ON");
+        }
+
+        _isStompWarningVisible = true;
+        _stompWarning.gameObject.SetActive(true);
+        UpdateStompWarning();
+    }
+
+    /// <summary>짓밟기 예고 범위를 끈다 (중복 호출 안전).</summary>
+    public void HideStompWarning()
+    {
+        _isStompWarningVisible = false;
+        if (_stompWarning != null)
+        {
+            _stompWarning.gameObject.SetActive(false);
+        }
+    }
+
+    private void UpdateStompWarning()
+    {
+        if (_stompWarning == null || !TryGetStompHitBox(out Vector2 center, out Vector2 size))
+        {
+            return;
+        }
+
+        _stompWarning.transform.position = new Vector3(center.x, center.y, transform.position.z);
+        _stompWarning.transform.localScale = new Vector3(size.x, size.y, 1f);
+
+        // 내려찍기 직전으로 갈수록 빨리 깜빡임
+        float elapsed = Time.time - _stompWarningShownAt;
+        float frequency = stompWarningBlinkPerSecond * (1f + elapsed * 2f);
+        float blink = 0.5f + 0.5f * Mathf.Sin(elapsed * frequency * 2f * Mathf.PI);
+        Color color = stompWarningColor;
+        color.a *= Mathf.Lerp(0.4f, 1f, blink);
+        _stompWarning.color = color;
+    }
+
+    /// <summary>
+    /// 내려찍는 순간: 히트스톱 + 발 앞 흙먼지 폭발 + 튀어 오르는 돌 파편 + 바닥을 따라 퍼지는 충격 섬광.
+    /// spec: boss.md 6장 P3 "내려찍는 프레임 히트스톱 0.05초, 발밑 흙먼지"
+    /// </summary>
+    /// <returns>로그용 요약.</returns>
+    private string PlayStompImpactFx(Vector2 hitCenter, Vector2 hitSize)
+    {
+        bool isHitStop = stompHitStopSeconds > 0f && UnMachine.Core.GameClock.HitStop(stompHitStopSeconds);
+
+        // 발이 닿는 곳 = 판정 박스 앞쪽 절반의 바닥
+        float facing = GetFacingX();
+        var foot = new Vector3(hitCenter.x + facing * hitSize.x * 0.25f, hitCenter.y - hitSize.y * 0.5f, 0f);
+
+        if (_stompDust == null)
+        {
+            _stompDust = UnMachine.Boss.BossFx.CreateBurst(
+                "StompDust (임시)", stompDustColor, 34,
+                new Vector2(2f, 6f), new Vector2(0.25f, 0.6f), new Vector2(0.35f, 0.7f),
+                0.6f, Vector2.up, 75f, 1f, 6);
+            _stompDebris = UnMachine.Boss.BossFx.CreateBurst(
+                "StompDebris (임시)", stompDebrisColor, 14,
+                new Vector2(5f, 10f), new Vector2(0.12f, 0.28f), new Vector2(0.5f, 0.9f),
+                3f, Vector2.up, 40f, 0.8f, 7);
+        }
+
+        UnMachine.Boss.BossFx.PlayAt(_stompDust, foot);
+        UnMachine.Boss.BossFx.PlayAt(_stompDebris, foot);
+
+        // 바닥 섬광: 판정 폭만큼 얇은 띠가 넓어지며 사라짐
+        if (_stompFlash == null)
+        {
+            var go = new GameObject("StompFlash (임시)");
+            _stompFlash = go.AddComponent<SpriteRenderer>();
+            _stompFlash.sprite = UnMachine.Boss.BossFx.WhiteSpriteCenter;
+            _stompFlash.sortingOrder = 7;
+        }
+
+        _stompFlashBaseWidth = hitSize.x;
+        _stompFlashAge = 0f;
+        _stompFlash.transform.position = new Vector3(hitCenter.x, foot.y + 0.1f, 0f);
+        _stompFlash.gameObject.SetActive(true);
+        UpdateStompFlash(0f);
+
+        return $"히트스톱 {(isHitStop ? stompHitStopSeconds.ToString("F2") : "없음")} · 흙먼지·파편 O · 바닥 섬광 O";
+    }
+
+    private void UpdateStompFlash(float dt)
+    {
+        if (_stompFlash == null || _stompFlashAge < 0f)
+        {
+            return;
+        }
+
+        const float Duration = 0.25f;
+        _stompFlashAge += dt;
+        float t = _stompFlashAge / Duration;
+        if (t >= 1f)
+        {
+            _stompFlashAge = -1f;
+            _stompFlash.gameObject.SetActive(false);
+            return;
+        }
+
+        _stompFlash.transform.localScale = new Vector3(_stompFlashBaseWidth * (1f + t * 0.8f), 0.35f * (1f - t), 1f);
+        Color color = stompFlashColor;
+        color.a *= 1f - t;
+        _stompFlash.color = color;
+    }
+
+    /// <summary>돌진 코드 연출기 (처음 쓸 때 생성). 몸 스프라이트 = 루트 → 없으면 자식 첫 SpriteRenderer.</summary>
+    private UnMachine.Boss.ChargeFx GetChargeFx()
+    {
+        if (_chargeFx != null)
+        {
+            return _chargeFx;
+        }
+
+        if (!TryGetComponent(out SpriteRenderer body))
+        {
+            body = GetComponentInChildren<SpriteRenderer>();
+        }
+
+        if (_bodyCollider == null)
+        {
+            TryGetComponent(out _bodyCollider);
+        }
+
+        var settings = new UnMachine.Boss.ChargeFx.Settings
+        {
+            AfterimageInterval = chargeAfterimageInterval,
+            AfterimageLifetime = chargeAfterimageLifetime,
+            AfterimageColorStart = chargeAfterimageColorStart,
+            AfterimageColorEnd = chargeAfterimageColorEnd,
+            SpeedLineColor = chargeSpeedLineColor,
+            BowWaveColor = chargeBowWaveColor,
+            IgnitionColor = chargeIgnitionColor,
+            IgnitionShake = chargeIgnitionShake,
+        };
+        _chargeFx = new UnMachine.Boss.ChargeFx(transform, body, _bodyCollider, settings);
+        return _chargeFx;
+    }
+
+    private void OnDestroy()
+    {
+        _chargeFx?.Dispose();
+        if (_stompWarning != null) Destroy(_stompWarning.gameObject);
+        if (_stompDust != null) Destroy(_stompDust.gameObject);
+        if (_stompDebris != null) Destroy(_stompDebris.gameObject);
+        if (_stompFlash != null) Destroy(_stompFlash.gameObject);
+        if (_chargeWarning != null) Destroy(_chargeWarning.gameObject);
+        if (_chargeDustTrail != null) Destroy(_chargeDustTrail.gameObject);
+        if (_chargeWallDust != null) Destroy(_chargeWallDust.gameObject);
+    }
+
+    /// <summary>띠 위치·길이·깜빡임 갱신. 방향 = 플레이어 쪽 (돌진 방향 계산과 같은 규칙).</summary>
+    private void UpdateChargeWarning()
+    {
+        if (_chargeWarning == null)
+        {
+            return;
+        }
+
+        float directionX = player != null
+            ? (player.position.x >= transform.position.x ? 1f : -1f)
+            : (transform.localScale.x >= 0f ? 1f : -1f);
+
+        // 높이·세로 위치 = 보스 몸 전체 (몸체 콜라이더 바닥~머리, 2026-11-30 현민 요청). 콜라이더가 없거나 꺼져 있으면 판정 박스
+        GetChargeWarningBand(out float centerY, out float height);
+        float length = MeasureChargeLength(directionX, centerY);
+
+        _chargeWarning.transform.position = new Vector3(transform.position.x, centerY, transform.position.z);
+        _chargeWarning.transform.localScale = new Vector3(length * directionX, height, 1f);
+
+        float blink = 0.5f + 0.5f * Mathf.Sin(Time.time * chargeWarningBlinkPerSecond * 2f * Mathf.PI);
+        Color color = chargeWarningColor;
+        color.a *= Mathf.Lerp(0.45f, 1f, blink);
+        _chargeWarning.color = color;
+    }
+
+    /// <summary>
+    /// 돌진 피해 판정 박스. 기본(chargeHitUsesBody) = 보스 몸체 콜라이더 전체 = 예고 띠와 같은 범위.
+    /// 끄면 예전 방식 (chargeHitBox 의 위치 × localScale).
+    /// </summary>
+    /// <remarks>
+    /// 2026-11-30: Chapter_1_Boss 의 chargeHitBox 가 보스 루트 자체라 판정이 "발밑 중심 3×3"(절반은 땅속, 몸 위쪽 없음)이었다
+    /// → 예고 띠(몸 전체)보다 훨씬 작게 나가던 문제 수정.
+    /// </remarks>
+    private bool TryGetChargeHitBox(out Vector2 center, out Vector2 size)
+    {
+        if (chargeHitUsesBody)
+        {
+            if (_bodyCollider == null)
+            {
+                TryGetComponent(out _bodyCollider);
+            }
+
+            if (_bodyCollider != null && _bodyCollider.enabled)
+            {
+                Bounds bounds = _bodyCollider.bounds;
+                center = bounds.center;
+                size = bounds.size;
+                return true;
+            }
+        }
+
+        if (chargeHitBox != null)
+        {
+            center = chargeHitBox.position;
+            size = chargeHitBox.localScale;
+            return true;
+        }
+
+        center = Vector2.zero;
+        size = Vector2.zero;
+        return false;
+    }
+
+    /// <summary>
+    /// 짓밟기 피해 판정 박스. 기본(stompHitUsesBody) = 바라보는 쪽으로 몸 가운데 ~ 몸 앞면 + stompForwardRange,
+    /// 세로는 바닥 ~ 머리 (점프로 피하는 공격이 아님 — 정답은 거리 벌리기·일섬). spec: boss.md 6장 P3 "전방 3 Unit"
+    /// </summary>
+    /// <remarks>2026-11-30: stompHitBox 가 보스 루트 자체라 "발밑 중심 3×3"(절반 땅속)이던 문제 수정 (돌진과 같은 원인).</remarks>
+    private bool TryGetStompHitBox(out Vector2 center, out Vector2 size)
+    {
+        if (stompHitUsesBody)
+        {
+            if (_bodyCollider == null)
+            {
+                TryGetComponent(out _bodyCollider);
+            }
+
+            if (_bodyCollider != null && _bodyCollider.enabled)
+            {
+                Bounds bounds = _bodyCollider.bounds;
+                float facing = GetFacingX();
+                float width = bounds.extents.x + stompForwardRange;          // 몸 가운데 → 앞면 + 전방 거리
+                center = new Vector2(bounds.center.x + facing * width * 0.5f, bounds.center.y);
+                size = new Vector2(width, bounds.size.y);
+                return true;
+            }
+        }
+
+        if (stompHitBox != null)
+        {
+            center = stompHitBox.position;
+            size = stompHitBox.localScale;
+            return true;
+        }
+
+        center = Vector2.zero;
+        size = Vector2.zero;
+        return false;
+    }
+
+    /// <summary>보스가 바라보는 방향 (+1 오른쪽 / -1 왼쪽). BossController.FacePlayer 가 localScale.x 부호로 정한다.</summary>
+    private float GetFacingX()
+    {
+        return transform.localScale.x >= 0f ? 1f : -1f;
+    }
+
+#if UNITY_EDITOR
+    private void OnDrawGizmos()
+    {
+        if (!Application.isPlaying)
+        {
+            return;
+        }
+
+        // 마지막 돌진 판정 박스 (0.5초 동안, 빨강) — Scene 뷰에서 예고 띠와 겹치는지 확인
+        if (Time.time - _lastChargeHitTime < 0.5f)
+        {
+            Gizmos.color = Color.red;
+            Gizmos.DrawWireCube(_lastChargeHitCenter, _lastChargeHitSize);
+        }
+
+        // 마지막 짓밟기 판정 박스 (1초 동안, 노랑)
+        if (Time.time - _lastStompHitTime < 1f)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawWireCube(_lastStompHitCenter, _lastStompHitSize);
+        }
+    }
+#endif
+
+    /// <summary>예고 띠 세로 범위: 보스 몸체 콜라이더(켜진 것) 높이 전체. 없으면 돌진 판정 박스, 그것도 없으면 기본값.</summary>
+    private void GetChargeWarningBand(out float centerY, out float height)
+    {
+        if (_bodyCollider == null)
+        {
+            TryGetComponent(out _bodyCollider); // 보스 루트의 몸체 콜라이더 (1회 캐시)
+        }
+
+        if (_bodyCollider != null && _bodyCollider.enabled)
+        {
+            Bounds bounds = _bodyCollider.bounds;
+            centerY = bounds.center.y;
+            height = bounds.size.y;
+            return;
+        }
+
+        centerY = chargeHitBox != null ? chargeHitBox.position.y : transform.position.y + 1.5f;
+        height = chargeHitBox != null ? Mathf.Abs(chargeHitBox.localScale.y) : 3f;
+    }
+
+    /// <summary>보스에서 그 방향으로 "Wall" 태그 콜라이더까지 거리 (없으면 chargeMaxDistance). 할당 없는 레이캐스트.</summary>
+    private float MeasureChargeLength(float directionX, float y)
+    {
+        var filter = new ContactFilter2D { useTriggers = true };
+        filter.NoFilter();
+        int count = Physics2D.Raycast(
+            new Vector2(transform.position.x, y), new Vector2(directionX, 0f), filter, _chargeRayHits, chargeMaxDistance);
+
+        float nearest = chargeMaxDistance;
+        for (int i = 0; i < count; i++)
+        {
+            Collider2D hit = _chargeRayHits[i].collider;
+            if (hit != null && hit.CompareTag("Wall") && _chargeRayHits[i].distance < nearest)
+            {
+                nearest = _chargeRayHits[i].distance;
+            }
+        }
+
+        return Mathf.Max(0.5f, nearest);
+    }
+
+    /// <summary>달리는 동안 발밑에서 뒤쪽으로 뿜는 먼지 꼬리.</summary>
+    private void StartChargeDust(float directionX)
+    {
+        if (_chargeDustTrail == null)
+        {
+            _chargeDustTrail = UnMachine.Boss.BossFx.CreateTrail(
+                "ChargeDust (임시)", chargeDustColor, 45f,
+                new Vector2(1.5f, 4f), new Vector2(0.2f, 0.5f), new Vector2(0.3f, 0.6f),
+                0.8f, Vector2.left, 25f, 6);
+        }
+
+        // 진행 반대쪽 + 살짝 위로
+        UnMachine.Boss.BossFx.SetDirection(_chargeDustTrail, new Vector2(-directionX, 0.35f));
+        if (_chargeDustTrail != null)
+        {
+            _chargeDustTrail.transform.position = transform.position;
+            _chargeDustTrail.Play(true);
+        }
+    }
+
+    private void StopChargeDust()
+    {
+        if (_chargeDustTrail != null)
+        {
+            _chargeDustTrail.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
+    /// <summary>벽 충돌: 벽 쪽(몸 앞) 먼지·파편 폭발 + 강한 흔들림.</summary>
+    private void PlayChargeWallImpact(float directionX)
+    {
+        if (_chargeWallDust == null)
+        {
+            _chargeWallDust = UnMachine.Boss.BossFx.CreateBurst(
+                "ChargeWallDust (임시)", chargeDustColor, 28,
+                new Vector2(3f, 8f), new Vector2(0.2f, 0.55f), new Vector2(0.4f, 0.8f),
+                1.5f, Vector2.up, 60f, 0.8f, 6);
+        }
+
+        // 몸 앞면·몸 가운데 높이 (돌진 판정과 같은 박스)
+        float front = 1.5f;
+        float centerY = transform.position.y + 1.5f;
+        if (TryGetChargeHitBox(out Vector2 hitCenter, out Vector2 hitSize))
+        {
+            front = Mathf.Abs(hitSize.x) * 0.5f;
+            centerY = hitCenter.y;
+        }
+        UnMachine.Boss.BossFx.SetDirection(_chargeWallDust, new Vector2(-directionX, 1f)); // 벽에서 튕겨 나오는 방향
+        UnMachine.Boss.BossFx.PlayAt(_chargeWallDust, new Vector3(transform.position.x + directionX * front, centerY, 0f));
+        UnMachine.Boss.BossFx.Shake(chargeWallShakeSeconds, chargeWallShakeMagnitude);
     }
 
     /// <summary>
@@ -1273,6 +1903,7 @@ public class BossAttackPatterns : MonoBehaviour
     public void OnStompImpact()
     {
         _stompImpactCalled = true;
+        HideStompWarning(); // 내려찍는 순간 = 예고 끝
 
         // 짓밟기 사운드 재생
         if (audioSource != null && stompSound != null)
@@ -1289,22 +1920,27 @@ public class BossAttackPatterns : MonoBehaviour
         }
 
 
-        // 짓밟기 충격 이펙트 생성
+        bool hasHitBox = TryGetStompHitBox(out Vector2 hitCenter, out Vector2 hitSize);
+
+        // 짓밟기 충격 이펙트 생성 (내려찍는 앞쪽 바닥)
         if (stompEffectPrefab != null)
         {
-            Vector3 spawnPos = stompHitBox != null ? stompHitBox.position : transform.position;
+            Vector3 spawnPos = hasHitBox
+                ? new Vector3(hitCenter.x + GetFacingX() * hitSize.x * 0.25f, hitCenter.y - hitSize.y * 0.5f, 0f)
+                : transform.position;
             GameObject stompFX = Instantiate(stompEffectPrefab, spawnPos, Quaternion.identity);
             stompFX.SetActive(true);
             Destroy(stompFX, 2f);
         }
 
-        if (stompHitBox == null) return;
+        if (!hasHitBox) return;
 
-        Collider2D[] hitTargets = Physics2D.OverlapBoxAll(
-            stompHitBox.position,
-            stompHitBox.localScale,
-            0f, playerLayer
-        );
+        string stompFx = PlayStompImpactFx(hitCenter, hitSize); // 히트스톱·흙먼지·파편·바닥 섬광 (2026-11-30)
+        _lastStompHitCenter = hitCenter; // Gizmo 표시용
+        _lastStompHitSize = hitSize;
+        _lastStompHitTime = Time.time;
+
+        Collider2D[] hitTargets = Physics2D.OverlapBoxAll(hitCenter, hitSize, 0f, playerLayer);
 
         foreach (Collider2D target in hitTargets)
         {
@@ -1313,7 +1949,7 @@ public class BossAttackPatterns : MonoBehaviour
                 target.GetComponent<IDamageable>()?.TakeDamage(stompDamage);
             }
         }
-        Debug.Log("[Boss] OnStompImpact: 밟기 판정 실행 (사운드 및 이펙트 생성 완료)");
+        Debug.Log($"[Boss] OnStompImpact: 밟기 판정 실행 (사운드 및 이펙트 생성 완료), 연출 {stompFx}");
     }
 
 
@@ -1356,13 +1992,13 @@ public class BossAttackPatterns : MonoBehaviour
     /// </summary>
     public void OnChargeImpactCheck()
     {
-        if (chargeHitBox == null) return;
+        if (!TryGetChargeHitBox(out Vector2 center, out Vector2 size)) return;
 
-        Collider2D[] hitTargets = Physics2D.OverlapBoxAll(
-            chargeHitBox.position,
-            chargeHitBox.localScale,
-            0f
-        );
+        _lastChargeHitCenter = center; // Gizmo 표시용
+        _lastChargeHitSize = size;
+        _lastChargeHitTime = Time.time;
+
+        Collider2D[] hitTargets = Physics2D.OverlapBoxAll(center, size, 0f);
 
         foreach (Collider2D target in hitTargets)
         {
