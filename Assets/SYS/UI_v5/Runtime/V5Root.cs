@@ -149,7 +149,7 @@ namespace Unmachine.UIv5
                 var st = _boss.GetCurrentState();
                 b.present = true;
                 b.engaged = true;
-                b.hp = Mathf.Clamp01(_boss.DebugHpRatio);
+                b.hp = Mathf.Clamp01(_boss.HpRatio);
                 b.phase = _boss.GetCurrentPhase();
                 b.invulnerable = _boss.IsInvulnerable;
                 b.groggy = st == BossState.Groggy;

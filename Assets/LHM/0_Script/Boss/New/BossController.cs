@@ -1370,6 +1370,9 @@ public class BossController : MonoBehaviour, IDamageable
         return hpRatio >= Phase2HpRatio ? 1 : 2;
     }
 
+    /// <summary>현재 HP 비율 0~1. 체력바 UI(V5Root) 등 런타임 표시용.</summary>
+    public float HpRatio => maxHP > 0f ? currentHP / maxHP : 0f;
+
     /// <summary>
     /// 현재 페이즈 계산
     /// </summary>
@@ -1510,7 +1513,7 @@ public class BossController : MonoBehaviour, IDamageable
     // ── 테스트 패널 (Editor/BossTestPanel) 전용 ──
 
     /// <summary>(에디터 전용) HP 비율 0~1.</summary>
-    public float DebugHpRatio => maxHP > 0f ? currentHP / maxHP : 0f;
+    public float DebugHpRatio => HpRatio;
 
     /// <summary>(에디터 전용) P1 화면 밖 피해 거부 중인지.</summary>
     public bool DebugIsUntargetable => _isUntargetable;
