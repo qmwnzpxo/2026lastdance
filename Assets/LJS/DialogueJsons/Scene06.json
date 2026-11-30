@@ -2,7 +2,7 @@
   {
     "id": "Scene_06_1",
     "speakerName": "???",
-    "text": "[event: 06-p_Run][action: 06-p_달리기][event: 06-p_Idle]하아.. 후... [click]",
+    "text": "[event: 06-p_Run][action: 06-p_달리기][event: 06-p_Idle]하아, 후... [click]",
     "nextIds": [ "Scene_06_2" ],
     "jumpId": ""
   },
@@ -44,7 +44,7 @@
   {
     "id": "Scene_06_7",
     "speakerName": "제니스",
-    "text": "어..... 네. 그렇습니다. [click]",
+    "text": "네, 그렇습니다. [click]",
     "nextIds": [ "Scene_06_8" ],
     "jumpId": ""
   },
@@ -72,14 +72,14 @@
   {
     "id": "Scene_06_11",
     "speakerName": "경찰 수사관",
-    "text": "어젯밤 사건을 일으킨 용병단이 추가로 활동하고 있다는 정보가 입수됐습니다. [click]",
+    "text": "어젯 밤 사건을 일으킨 용병단이 오늘도 계속 활동하고 있다는 정보가 입수됐습니다. [click]",
     "nextIds": [ "Scene_06_12" ],
     "jumpId": ""
   },
   {
     "id": "Scene_06_12",
     "speakerName": "경찰 수사관",
-    "text": "브리핑이 있으니 회의실로 들어오시죠. [click]",
+    "text": "브리핑이 있으니 회의실로 들어 오시죠. [click]",
     "nextIds": [ "Scene_06_13" ],
     "jumpId": ""
   },
@@ -107,7 +107,7 @@
   {
     "id": "Scene_06_16",
     "speakerName": "제니스",
-    "text": "[event: Hide_06-1]...어젯밤 사건에 용병단? [click]",
+    "text": "[event: Hide_06-1]...어젯밤 사건의 용병단이면, 또 그놈들인가? [click]",
     "nextIds": [ "Scene_06_17" ],
     "jumpId": ""
   },
@@ -121,7 +121,7 @@
   {
     "id": "Scene_06_18",
     "speakerName": "제니스",
-    "text": ".. 먼저 빨리 가서 치워버리자.[event: 06-p_Run][action: 06-p_달리기][click]",
+    "text": "먼저 가서 치워 버려야겠어.[event: 06-p_Run][action: 06-p_달리기][click]",
     "nextIds": [ "Scene_06_19" ],
     "jumpId": ""
   }

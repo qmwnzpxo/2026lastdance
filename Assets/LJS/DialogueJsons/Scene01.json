@@ -2,7 +2,7 @@
   {
     "id": "Scene_01_1",
     "speakerName": "저질 용병A 1",
-    "text": "[event: 01-1_Walk][action: 01-1_다가오기][event: 01-1_Idle] 야, 너 여기서 뭐해? [click]",
+    "text": "[event: 01-1_Walk][action: 01-1_다가오기][event: 01-1_Idle] 야, 너 여기서 뭐 해? [click]",
     "nextIds": [ "Scene_01_2" ],
     "jumpId": ""
   },
@@ -16,7 +16,7 @@
   {
     "id": "Scene_01_3",
     "speakerName": "저질 용병A 1",
-    "text": "뭐야, 보스한테 얘기 못들었어? [click]",
+    "text": "뭐야, 보스한테 얘기 못 들었어? [click]",
     "nextIds": ["Scene_01_4"],
     "jumpId": ""
   },
@@ -30,7 +30,7 @@
   {
     "id": "Scene_01_5",
     "speakerName": "저질 용병A 1",
-    "text": "최근 짭짤한 건수가 생겼다고 도우라던데. [click]",
+    "text": "최근 짭짤한 일이 생겼다고 도우라던데. [click]",
     "nextIds": ["Scene_01_6"],
     "jumpId": ""
   },
