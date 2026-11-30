@@ -11,6 +11,14 @@ namespace EnemyVersion3
         // 후퇴 시작 후 이 시간(적 배율 시간) 안에 벽·절벽에 막히면 반대 방향으로 후퇴. 그 뒤에 막히면 후퇴 중지
         private const float ReverseWindow = 0.3f;
 
+        // 이동 명령을 줬는데 이 시간(적 배율 시간) 동안 거의 못 움직이면 끼인 것으로 보고 후퇴 중지
+        private const float StuckTimeout = 0.25f;
+
+        // 몸 콜라이더 캐스트 (낮은 벽 감지용)
+        private const float BodyCastDistance = 0.05f;
+        private const float WallNormalMinX = 0.8f; // |normal.x| 이 이상이면 벽 (약 53° 이상 경사), 그보다 완만하면 경사면
+        private static readonly RaycastHit2D[] _castHits = new RaycastHit2D[8];
+
         protected override async UniTaskVoid ExecuteAsync(
             EnemyBlackboard bb, CancellationToken ct)
         {
@@ -34,6 +42,8 @@ namespace EnemyVersion3
 
                 float elapsed = 0f;
                 bool reversed = false;
+                float stuckTime = 0f;
+                float lastX = bb.selfTransform.position.x;
 
                 while (!ct.IsCancellationRequested)
                 {
@@ -41,6 +51,15 @@ namespace EnemyVersion3
                     if (Mathf.Abs(targetX - current.x) < 0.1f) break;
 
                     float dirX = Mathf.Sign(targetX - current.x);
+
+                    // 끼임 감지 (판정에 안 걸리는 장애물 대비): 기대 이동량의 20% 미만이 StuckTimeout 동안 지속되면 중지
+                    float expected = mv.moveSpeed * tmg.EnemyFixedDeltaTime;
+                    if (expected > 0f && Mathf.Abs(current.x - lastX) < expected * 0.2f)
+                        stuckTime += tmg.EnemyFixedDeltaTime;
+                    else
+                        stuckTime = 0f;
+                    lastX = current.x;
+                    if (stuckTime >= StuckTimeout) break;
 
                     if (IsBlocked(bb, current, dirX))
                     {
@@ -83,7 +102,26 @@ namespace EnemyVersion3
             bool groundAhead = Physics2D.Raycast(edgeOrigin, Vector2.down,
                 mv.patrolEdgeCheckY, bb.groundLayer);
 
-            return wallAhead || !groundAhead;
+            return wallAhead || !groundAhead || IsBodyBlocked(bb, dirX);
+        }
+
+        // 중심 레이는 pivot 높이만 보므로 그보다 낮은 벽을 놓침 → 몸 콜라이더 전체를 진행 방향으로 캐스트
+        private static bool IsBodyBlocked(EnemyBlackboard bb, float dirX)
+        {
+            if (bb.rigid2D == null) return false;
+
+            var filter = new ContactFilter2D { useTriggers = false };
+            filter.SetLayerMask(bb.groundLayer);
+
+            int count = bb.rigid2D.Cast(new Vector2(dirX, 0f), filter, _castHits, BodyCastDistance);
+            for (int i = 0; i < count; i++)
+            {
+                // 진행 방향을 막는 거의 수직인 면만 벽으로 판정 (밟고 있는 바닥·경사면 제외)
+                Vector2 n = _castHits[i].normal;
+                if (Mathf.Abs(n.x) >= WallNormalMinX && Mathf.Sign(n.x) != Mathf.Sign(dirX))
+                    return true;
+            }
+            return false;
         }
     }
     public class ActionAttack : BTAsyncAction
