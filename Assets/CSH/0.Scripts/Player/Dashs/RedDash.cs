@@ -153,8 +153,12 @@ public partial class PlayerDash : MonoBehaviour
             // CTS 취소든 정상 완료든 반드시 구독 해제
             combat.OnAttackInput -= RecordAttack;
             state.isRedDashRecording = false;
-            playerSprite.color = originalColor;
-            Ghost.SetActive(false);
+            // 씬 전환으로 파괴된 뒤면 스프라이트·잔상이 이미 없음
+            if (!IsDestroyed)
+            {
+                playerSprite.color = originalColor;
+                if (Ghost != null) Ghost.SetActive(false);
+            }
         }
     }
 
@@ -288,14 +292,19 @@ public partial class PlayerDash : MonoBehaviour
         }
         finally
         {
-            // 물리 재개 전, 벽 안에 끼어 있으면 기록상 마지막 안전 위치로 되돌림
-            ResolveWallOverlap(moveIndex);
-            RestorePhysicsAfterPlayback();
-
             state.isRedDashPlaying = false;
-            playerMove.RestoreGravity();
-            ani.Run_off();
-            ani.Power_Run_off();
+
+            // 씬 전환으로 파괴된 뒤면 rb·애니메이터가 이미 없음 (배율 해제만 진행)
+            if (!IsDestroyed)
+            {
+                // 물리 재개 전, 벽 안에 끼어 있으면 기록상 마지막 안전 위치로 되돌림
+                ResolveWallOverlap(moveIndex);
+                RestorePhysicsAfterPlayback();
+
+                playerMove.RestoreGravity();
+                ani.Run_off();
+                ani.Power_Run_off();
+            }
 
             tmg.Release(ref hPlayer);
             tmg.Release(ref hEnemy);

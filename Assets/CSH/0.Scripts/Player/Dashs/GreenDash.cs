@@ -32,6 +32,8 @@ public partial class PlayerDash : MonoBehaviour
                 // 1회 대쉬 수행
                 await GreenDashSegment(ct);
 
+                // 취소(씬 전환·대화 등)면 바로 종료 → 정리는 finally에서
+                if (ct.IsCancellationRequested) break;
                 if (_greenComboStep >= greenDashCount) break; // 마지막 대쉬 완료 → 종료
 
                 playerMove.RestoreGravity();
@@ -144,6 +146,9 @@ public partial class PlayerDash : MonoBehaviour
         _greenComboStep = 0;
         _greenDashBuffered = false;
         _greenDashing = false;
+
+        // 씬 전환으로 파괴된 뒤 취소 처리가 다음 FixedUpdate에 도착하면 rb·카메라가 이미 없음
+        if (IsDestroyed) return;
 
         if (ani != null) ani.ResetCombo();
 

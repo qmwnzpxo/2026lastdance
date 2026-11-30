@@ -208,6 +208,13 @@ public partial class PlayerDash : MonoBehaviour
         CtsFree();
     }
 
+    /// <summary>
+    /// 이 컴포넌트가 파괴됐는지 (Unity null 비교).
+    /// 씬 전환 시 OnDestroy에서 CTS를 취소해도 대시 루틴의 정리(finally)는 다음 프레임에 돌기 때문에,
+    /// 그때는 rb·스프라이트 등이 이미 파괴돼 있음 → 정리 코드에서 이걸로 확인
+    /// </summary>
+    private bool IsDestroyed => this == null;
+
     // ── 대화 상태 ────────────────────────────
     private bool _inDialogue;
 
