@@ -206,6 +206,87 @@ namespace UnMachine.Core.Boss
             }
         }
 
+        // ── 빨강 칩(레드대시) 되감기 ─────────────────────────────
+
+        /// <summary>빨강 칩 되감기용 상태 사본. <see cref="Capture"/> 로 만들고 <see cref="Restore"/> 로 되돌린다.</summary>
+        public readonly struct Snapshot
+        {
+            internal Snapshot(BossFlowState state, float stateRemaining, int phase, PatternTiming timing)
+            {
+                State = state;
+                StateRemaining = stateRemaining;
+                Phase = phase;
+                Timing = timing;
+            }
+
+            /// <summary>저장 당시 상태.</summary>
+            public BossFlowState State { get; }
+
+            /// <summary>저장 당시 남은 시간(초).</summary>
+            public float StateRemaining { get; }
+
+            /// <summary>저장 당시 페이즈.</summary>
+            public int Phase { get; }
+
+            internal PatternTiming Timing { get; }
+        }
+
+        /// <summary>현재 상태를 저장한다 (빨강 칩 기록 시작).</summary>
+        public Snapshot Capture()
+        {
+            return new Snapshot(State, StateRemaining, Phase, _currentTiming);
+        }
+
+        /// <summary>
+        /// 저장 상태로 되돌릴 수 있는지. 페이즈·전환 요청은 되돌리지 않으므로
+        /// 페이즈가 다르거나, 지금 또는 저장 상태가 Dead·PhaseTransition 이거나, 전환이 보류 중이면 false.
+        /// </summary>
+        public bool CanRestore(in Snapshot snapshot)
+        {
+            return State != BossFlowState.Dead
+                && State != BossFlowState.PhaseTransition
+                && snapshot.State != BossFlowState.Dead
+                && snapshot.State != BossFlowState.PhaseTransition
+                && snapshot.Phase == Phase
+                && !IsPhaseTransitionPending;
+        }
+
+        /// <summary>
+        /// 저장 상태로 되돌린다 (빨강 칩 재생 시작). StateChanged(지금 상태 → 저장 상태)가 발생한다.
+        /// Attacking 은 중간부터 이어갈 수 없으므로 같은 패턴을 예고(Telegraph)부터 다시 시작한다.
+        /// 실행 중인 패턴 취소는 호출자가 먼저 한다.
+        /// </summary>
+        /// <returns>되돌렸으면 true. <see cref="CanRestore"/> 가 false 면 아무것도 하지 않고 false.</returns>
+        public bool Restore(in Snapshot snapshot)
+        {
+            if (!CanRestore(snapshot))
+            {
+                return false;
+            }
+
+            _currentTiming = snapshot.Timing;
+            _isAttackInterrupted = false;
+
+            switch (snapshot.State)
+            {
+                case BossFlowState.Attacking:
+                    // spec: boss.md 9장 "예고는 최소 0.4초 이상 보장" — Begin 과 같은 길이
+                    ChangeState(
+                        BossFlowState.Telegraph,
+                        Math.Max(snapshot.Timing.TelegraphSeconds, _settings.MinTelegraphSeconds));
+                    break;
+                case BossFlowState.Idle:
+                    ChangeState(BossFlowState.Idle, 0f);
+                    break;
+                default:
+                    // 남은 시간이 0이어도 그대로 들어간다 → 다음 Tick 에서 바로 다음 상태로
+                    ChangeState(snapshot.State, snapshot.StateRemaining);
+                    break;
+            }
+
+            return true;
+        }
+
         /// <summary>0 이상 유한값인지 확인하고 그대로 돌려준다. 같은 어셈블리의 보스 Core 타입이 함께 쓴다.</summary>
         internal static float RequireNonNegativeFinite(float value, string paramName)
         {

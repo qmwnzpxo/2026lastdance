@@ -111,6 +111,49 @@ namespace UnMachine.Boss
         public float DebugWallHitAmount => _config != null ? _config.WallHitAmount : 0f;
 #endif
 
+        // ── 빨강 칩(레드대시) 되감기 ─────────────────────────────
+
+        /// <summary>빨강 칩 되감기용 게이지 사본.</summary>
+        public readonly struct RewindSnapshot
+        {
+            internal RewindSnapshot(float value, float sinceLastAdd)
+            {
+                Value = value;
+                SinceLastAdd = sinceLastAdd;
+            }
+
+            internal float Value { get; }
+            internal float SinceLastAdd { get; }
+        }
+
+        /// <summary>현재 게이지를 저장한다. 준비 전이면 false.</summary>
+        public bool TryCaptureRewind(out RewindSnapshot snapshot)
+        {
+            if (_gauge == null)
+            {
+                snapshot = default;
+                return false;
+            }
+
+            snapshot = new RewindSnapshot(_gauge.Value, _gauge.SinceLastAdd);
+            return true;
+        }
+
+        /// <summary>
+        /// 저장한 게이지로 되돌린다. 흐름(Groggy 여부)을 되돌린 <b>뒤</b> 호출한다
+        /// (Groggy 에서 벗어나는 상태 변경 알림이 게이지를 0으로 만들기 때문).
+        /// </summary>
+        public void RestoreRewind(in RewindSnapshot snapshot)
+        {
+            if (_gauge == null)
+            {
+                return;
+            }
+
+            _gauge.Restore(snapshot.Value, snapshot.SinceLastAdd);
+            _wasGroggy = _flowDriver.State == BossFlowState.Groggy;
+        }
+
         private void OnBattleStarted()
         {
             _gauge.Reset();

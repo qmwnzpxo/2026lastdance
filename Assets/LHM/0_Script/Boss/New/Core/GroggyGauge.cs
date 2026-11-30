@@ -85,6 +85,19 @@ namespace UnMachine.Core.Boss
             }
         }
 
+        /// <summary>마지막 증가 후 지난 시간(초). 빨강 칩 되감기 저장용.</summary>
+        public float SinceLastAdd => _sinceLastAdd;
+
+        /// <summary>저장해 둔 값으로 되돌린다 (빨강 칩 되감기). 값은 0~최대로 자른다.</summary>
+        /// <param name="value">0 이상 유한값.</param>
+        /// <param name="sinceLastAdd">0 이상 유한값.</param>
+        public void Restore(float value, float sinceLastAdd)
+        {
+            float clamped = BossFlowMachine.RequireNonNegativeFinite(value, nameof(value));
+            Value = clamped > _max ? _max : clamped;
+            _sinceLastAdd = BossFlowMachine.RequireNonNegativeFinite(sinceLastAdd, nameof(sinceLastAdd));
+        }
+
         /// <summary>0으로 되돌린다 (Groggy 종료, 새 전투).</summary>
         public void Reset()
         {

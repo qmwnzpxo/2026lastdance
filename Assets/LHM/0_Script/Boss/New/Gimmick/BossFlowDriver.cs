@@ -283,6 +283,87 @@ namespace UnMachine.Boss
             return isAccepted;
         }
 
+        // ── 빨강 칩(레드대시) 되감기 ─────────────────────────────
+
+        /// <summary>빨강 칩 되감기용 흐름 사본 (상태 머신·현재 단위·선택 기록).</summary>
+        public readonly struct RewindSnapshot
+        {
+            internal RewindSnapshot(
+                BossFlowMachine machine,
+                BossFlowMachine.Snapshot flow,
+                SelectionUnit unit,
+                IBossPattern pattern,
+                PatternSelector.HistorySnapshot history)
+            {
+                Machine = machine;
+                Flow = flow;
+                Unit = unit;
+                Pattern = pattern;
+                History = history;
+            }
+
+            internal BossFlowMachine Machine { get; } // 저장 뒤 StartLoop 로 새 머신이 생기면 되돌리지 않는다
+            internal BossFlowMachine.Snapshot Flow { get; }
+            internal SelectionUnit Unit { get; }
+            internal IBossPattern Pattern { get; }
+            internal PatternSelector.HistorySnapshot History { get; }
+
+            /// <summary>저장 당시 흐름 상태 (로그용).</summary>
+            public BossFlowState State => Flow.State;
+        }
+
+        /// <summary>현재 흐름을 저장한다. 루프가 돌지 않으면 false.</summary>
+        public bool TryCaptureRewind(out RewindSnapshot snapshot)
+        {
+            if (!_isRunning || _machine == null)
+            {
+                snapshot = default;
+                return false;
+            }
+
+            snapshot = new RewindSnapshot(
+                _machine, _machine.Capture(), _currentUnit, _currentPattern, _selector.CaptureHistory());
+            return true;
+        }
+
+        /// <summary>저장한 흐름으로 되돌릴 수 있는지 (같은 루프, 같은 페이즈, Dead·PhaseTransition 아님).</summary>
+        public bool CanRestoreRewind(in RewindSnapshot snapshot)
+        {
+            return _isRunning
+                && _machine != null
+                && snapshot.Machine == _machine
+                && snapshot.Pattern != null
+                && _machine.CanRestore(snapshot.Flow);
+        }
+
+        /// <summary>
+        /// 저장한 흐름으로 되돌린다: 실행 중 패턴·걷기·충격파를 멈추고, 저장 당시 단위·선택 기록·상태로 덮어쓴다.
+        /// 저장 당시 Attacking 이었으면 같은 단위를 예고부터 다시 실행한다. 보스 위치는 호출자(BossController)가 먼저 되돌린다.
+        /// </summary>
+        /// <returns>되돌렸으면 true.</returns>
+        public bool RestoreRewind(in RewindSnapshot snapshot)
+        {
+            if (!CanRestoreRewind(snapshot))
+            {
+                return false;
+            }
+
+            CancelPattern();
+            StopWalking();
+            ClearShockwaves();
+            _attackPatterns.ForceStopAllPatterns(); // 예고 띠·돌진 연출도 함께 정리
+
+            // 상태 변경 알림(OnStateChanged)이 저장 당시 단위로 예고 띠·패턴 실행을 하도록 먼저 바꾼다.
+            _currentUnit = snapshot.Unit;
+            _currentPattern = snapshot.Pattern;
+            _selector.RestoreHistory(snapshot.History);
+
+            bool isRestored = _machine.Restore(snapshot.Flow);
+            GameLog.Info(
+                $"[BossFlowDriver] 빨강 칩 되감기 → {_machine.State} {_machine.StateRemaining:F2}s ({_currentUnit})", this);
+            return isRestored;
+        }
+
         private void Update()
         {
             if (!_isRunning)

@@ -116,6 +116,35 @@ namespace UnMachine.Core.Boss
             _previous = default;
         }
 
+        /// <summary>최근 선택 기록 사본 (빨강 칩 되감기).</summary>
+        public readonly struct HistorySnapshot
+        {
+            internal HistorySnapshot(SelectionUnit last, SelectionUnit previous, int count)
+            {
+                Last = last;
+                Previous = previous;
+                Count = count;
+            }
+
+            internal SelectionUnit Last { get; }
+            internal SelectionUnit Previous { get; }
+            internal int Count { get; }
+        }
+
+        /// <summary>최근 선택 기록을 저장한다 (빨강 칩 기록 시작).</summary>
+        public HistorySnapshot CaptureHistory()
+        {
+            return new HistorySnapshot(_last, _previous, _historyCount);
+        }
+
+        /// <summary>저장해 둔 선택 기록으로 되돌린다 (빨강 칩 재생 시작). 반복 방지가 기록 시작 시점 기준으로 이어진다.</summary>
+        public void RestoreHistory(in HistorySnapshot snapshot)
+        {
+            _last = snapshot.Last;
+            _previous = snapshot.Previous;
+            _historyCount = snapshot.Count;
+        }
+
         /// <summary>
         /// 체류 보정을 받는 단위: 그 구간을 벗어나게 만드는 패턴. spec: boss.md 11장 (근거리 → P1, 원거리 → P2)
         /// </summary>

@@ -16,6 +16,8 @@ public partial class PlayerDash : MonoBehaviour
 
     // 되감기용 락다운 스냅샷
     private readonly List<(LockdownRoom room, LockdownRoom.Snapshot snap)> lockdownSnapshots = new();
+    // 되감기용 보스 스냅샷
+    private readonly List<(BossController boss, BossController.RewindSnapshot snap)> bossSnapshots = new();
     [Header("빨강 칩 - 되감기 카메라")]
     [SerializeField] private float rewindCameraDuration = 0.4f;
 
@@ -56,6 +58,7 @@ public partial class PlayerDash : MonoBehaviour
 
         // 타임 스케일 설정 (기록: 본체 RedRecordPlayerScale, 적 RedRecordEnemyScale)
         CaptureEnemySnapshots();
+        CaptureBossSnapshots();
         CaptureLockdownSnapshots();
 
         var tmg = CustomTimeManager.Instance;
@@ -180,6 +183,7 @@ public partial class PlayerDash : MonoBehaviour
 
         ReturnAllEnemyBullets();
         RestoreEnemySnapshots();
+        RestoreBossSnapshots();
 
         // 기록 추적 구간: 물리 정지 (벽·게이트에 막히지 않고 기록 경로 그대로 이동)
         FreezePhysicsForPlayback();
@@ -410,6 +414,31 @@ public partial class PlayerDash : MonoBehaviour
             room.RestoreSnapshot(snap, rewindCameraDuration);
         }
         lockdownSnapshots.Clear();
+    }
+    #endregion
+
+    // ──── 보스 스냅샷 ───────────────────────────────
+    // 보스 상태(위치·HP·패턴 흐름·그로기·드론)는 BossController가 직접 저장/복원 (내부 상태가 많아서)
+    #region
+    private void CaptureBossSnapshots()
+    {
+        bossSnapshots.Clear();
+        var bosses = FindObjectsByType<BossController>(FindObjectsSortMode.None);
+        foreach (var boss in bosses)
+        {
+            var snap = boss.CaptureRewind();
+            if (snap != null) bossSnapshots.Add((boss, snap));
+        }
+    }
+
+    private void RestoreBossSnapshots()
+    {
+        foreach (var (boss, snap) in bossSnapshots)
+        {
+            if (boss == null) continue;
+            boss.RestoreRewind(snap);
+        }
+        bossSnapshots.Clear();
     }
     #endregion
 

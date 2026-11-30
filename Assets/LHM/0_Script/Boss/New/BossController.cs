@@ -2143,4 +2143,142 @@ public class BossController : MonoBehaviour, IDamageable
     {
         return player;
     }
+
+    // ── 빨강 칩(레드대시) 되감기 ─────────────────────────────
+    // ★ [CSH 요청] 빨강 칩 기록 시작 때 CaptureRewind, 재생 시작 때 RestoreRewind (CSH/PlayerDash 의 RedDash.cs 에서 호출).
+    //   일반 적(EnemyManager)의 스냅샷과 같은 방식: 기록 시작 시점 상태로 덮어쓰고, 진행 중이던 패턴은 처음(예고)부터 다시.
+
+    /// <summary>빨강 칩 되감기용 보스 상태 사본.</summary>
+    public sealed class RewindSnapshot
+    {
+        internal BossState State;
+        internal Vector3 Position;
+        internal Vector3 LocalScale;
+        internal bool HasBody;
+        internal Vector2 Velocity;
+        internal float Hp;
+        internal readonly List<GameObject> Drones = new List<GameObject>();
+
+        internal bool HasFlow;
+        internal UnMachine.Boss.BossFlowDriver.RewindSnapshot Flow;
+
+        internal UnMachine.Boss.BossGroggyDriver Groggy;
+        internal bool HasGroggy;
+        internal UnMachine.Boss.BossGroggyDriver.RewindSnapshot GroggyGauge;
+    }
+
+    /// <summary>
+    /// 현재 상태를 저장한다 (빨강 칩 기록 시작). 꺼져 있거나 등장·사망 중이면 null (되감지 않음).
+    /// </summary>
+    public RewindSnapshot CaptureRewind()
+    {
+        if (!isActiveAndEnabled || currentState == BossState.Appearing || currentState == BossState.Dead)
+            return null;
+
+        var snapshot = new RewindSnapshot
+        {
+            State = currentState,
+            Position = transform.position,
+            LocalScale = transform.localScale,
+            HasBody = rb2d != null,
+            Velocity = rb2d != null ? rb2d.linearVelocity : Vector2.zero,
+            Hp = currentHP,
+        };
+
+        for (int i = 0; i < activeDrones.Count; i++)
+        {
+            if (activeDrones[i] != null)
+                snapshot.Drones.Add(activeDrones[i]);
+        }
+
+        if (_isFlowV2Active)
+        {
+            snapshot.HasFlow = _flowDriver.TryCaptureRewind(out snapshot.Flow);
+            if (!snapshot.HasFlow)
+                return null; // 루프 시작 전 → 되감을 흐름이 없음
+
+            snapshot.Groggy = GetComponent<UnMachine.Boss.BossGroggyDriver>();
+            snapshot.HasGroggy = snapshot.Groggy != null && snapshot.Groggy.TryCaptureRewind(out snapshot.GroggyGauge);
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// 저장한 상태로 덮어쓴다 (빨강 칩 재생 시작): 패턴·발사체·기록 중 소환된 드론 정리 → 위치·방향·속도·HP → 흐름·그로기.
+    /// 진행 중이던 패턴은 같은 단위를 예고부터 다시 한다 (v2). 레거시 흐름은 Idle 부터 다시.
+    /// 기록 중 사망·페이즈 전환이 끝났거나(페이즈가 바뀜) 루프가 새로 시작됐으면 되돌리지 않고 그대로 둔다.
+    /// </summary>
+    /// <returns>되돌렸으면 true.</returns>
+    public bool RestoreRewind(RewindSnapshot snapshot)
+    {
+        if (snapshot == null || !isActiveAndEnabled)
+            return false;
+
+        if (currentState == BossState.Dead || currentState == BossState.Appearing)
+            return false;
+
+        if (_isFlowV2Active && (!snapshot.HasFlow || !_flowDriver.CanRestoreRewind(snapshot.Flow)))
+        {
+            GameLog.Warn($"[Boss] 빨강 칩 되감기 생략: 흐름을 되돌릴 수 없음 (저장 {snapshot.Flow.State} → 지금 {_flowDriver.State})", this);
+            return false;
+        }
+
+        // 1) 진행 중 패턴·피격 깜빡임 정리 (발사체를 회수하기 전에 멈춰야 회수 뒤 다시 쏘지 않음)
+        if (attackPatterns != null)
+            attackPatterns.ForceStopAllPatterns();
+        CancelHitInvincibility();
+        if (!_isFlowV2Active)
+        {
+            StopAllCoroutines(); // 레거시 Idle·Attacking·Resting 코루틴
+            SetBoosterActive(false);
+        }
+
+        // 2) 발사체 전부 회수 + 기록 중 새로 소환된 드론 회수 (일반 적 되감기의 탄 회수와 같은 기준)
+        ClearAllActiveProjectiles();
+        for (int i = activeDrones.Count - 1; i >= 0; i--)
+        {
+            GameObject drone = activeDrones[i];
+            if (drone != null && snapshot.Drones.Contains(drone))
+                continue;
+
+            activeDrones.RemoveAt(i);
+            if (drone != null)
+                ReturnDroneToPool(drone);
+        }
+
+        // 3) 위치·방향·속도 (리지드바디 위치도 같이 맞춰야 다음 물리 스텝에서 되돌아가지 않음)
+        transform.position = snapshot.Position;
+        transform.localScale = snapshot.LocalScale;
+        if (snapshot.HasBody && rb2d != null)
+        {
+            rb2d.position = snapshot.Position;
+            rb2d.linearVelocity = snapshot.Velocity;
+        }
+
+        // 4) HP — 페이즈 경계를 넘나드는 복원은 하지 않는다 (페이즈·전환 요청은 되돌리지 않음)
+        if (PhaseForRatio(snapshot.Hp / maxHP) == PhaseForRatio(currentHP / maxHP) && !Mathf.Approximately(snapshot.Hp, currentHP))
+        {
+            currentHP = snapshot.Hp;
+            if (damageHandler != null)
+                damageHandler.SetHP(currentHP / maxHP);
+            if (healthBar != null)
+                healthBar.UpdateHealth(currentHP);
+        }
+
+        // 5) 흐름 (위치를 먼저 되돌려야 예고 띠가 저장 위치에 그려짐) → 그로기 (흐름 뒤: Groggy 이탈 알림이 게이지를 0으로 만듦)
+        if (_isFlowV2Active)
+        {
+            _flowDriver.RestoreRewind(snapshot.Flow);
+            if (snapshot.HasGroggy && snapshot.Groggy != null)
+                snapshot.Groggy.RestoreRewind(snapshot.GroggyGauge);
+        }
+        else
+        {
+            ChangeState(BossState.Idle);
+        }
+
+        GameLog.Info($"[Boss] 빨강 칩 되감기 완료 (저장 상태 {snapshot.State}, 위치 {snapshot.Position})", this);
+        return true;
+    }
 }

@@ -37,14 +37,6 @@ public class PlayerMove : MonoBehaviour
     private float _jumpGroundLock;  // 점프 직후 아직 남아 있는 바닥 판정을 무시하는 시간
     private bool _inJump;           // 점프해서 떠 있는 중 (정점 중력 완화용)
 
-    // ── 좌우 가감속 ──────────────────────────
-    [Header("좌우 가감속 (0 → 최고 속도, 최고 속도 → 0에 걸리는 초. 0이면 즉시)")]
-    [SerializeField] private float groundAccelTime = 0.2f;
-    [SerializeField] private float groundDecelTime = 0.05f;
-    [SerializeField] private float airAccelTime = 0.25f;
-    [SerializeField] private float airDecelTime = 0.15f;
-    private float _velocityScale = 1f; // 마지막으로 속도를 쓸 때의 플레이어 시간 배율
-
     // ── 낙하 ─────────────────────────────────
     [Header("낙하")]
     [SerializeField] private float maxFallSpeed = 15f;
@@ -177,7 +169,7 @@ public class PlayerMove : MonoBehaviour
     {
         if (UpdateDialogueState()) return;
 
-        moveInput = Input.GetAxisRaw("Horizontal"); // 가감속은 ApplyMovement에서 처리
+        moveInput = Input.GetAxis("Horizontal");
         verticalInput = Input.GetAxisRaw("Vertical");
 
         CheckGround();
@@ -340,31 +332,8 @@ public class PlayerMove : MonoBehaviour
         bool blockedByWall = (state.isTouchingLWall || state.isTouchingRWall)
                              && !state.isGrounded && !state.isOnCeiling;
         float scale = CustomTimeManager.Instance.PlayerTimeScale;
-        float xMove = blockedByWall ? 0f : NextHorizontalSpeed() * scale;
-        _velocityScale = scale;
-        rb.linearVelocity = new Vector2(xMove, NextVerticalSpeed());
-    }
-
-    // 현재 속도에서 목표 속도로 가감속한 값 (시간 배율 적용 전)
-    float NextHorizontalSpeed()
-    {
-        float target = moveInput * moveSpeed * (state.isPowerRun ? RunSpeed : 1f);
-        // 실제 속도에서 이어받아야 대시·벽점프·벽 충돌 결과가 반영됨
-        float current = _velocityScale > 0.0001f ? rb.linearVelocity.x / _velocityScale : 0f;
-
-        // 방향 전환은 기존 입력축(snap)처럼 0에서 다시 가속
-        if (target * current < 0f) current = 0f;
-
-        bool grounded = state.isGrounded || state.isOnCeiling;
-        bool accelerating = Mathf.Abs(target) > Mathf.Abs(current);
-        float time = accelerating
-            ? (grounded ? groundAccelTime : airAccelTime)
-            : (grounded ? groundDecelTime : airDecelTime);
-        if (time <= 0f) return target;
-
-        float reference = Mathf.Max(moveSpeed, Mathf.Abs(target), Mathf.Abs(current));
-        return Mathf.MoveTowards(current, target,
-            reference / time * CustomTime.ScaledFixedDeltaTime(state.category));
+        float xMove = blockedByWall ? 0f : moveInput * moveSpeed * scale;
+        rb.linearVelocity = new Vector2(xMove * (state.isPowerRun ? RunSpeed : 1f), NextVerticalSpeed());
     }
 
     // 낙하 가속, 점프 정점 중력 완화, 최대 낙하 속도
