@@ -77,12 +77,8 @@ public partial class PlayerDash : MonoBehaviour
         playerMove.SetFacingRight(dashDirection.x >= 0f);
 
         Vector2 start = rb.position;
-        Vector2 target = start + dashDirection * greenDashRange;
-
-        RaycastHit2D groundHit = SolidPhysics.Raycast(
-            start + dashDirection * 0.05f, dashDirection, greenDashRange, playerMove.GroundLayer);
-        if (groundHit.collider != null)
-            target = groundHit.point;
+        // 몸 크기로 캐스트 (얇은 Raycast + hit.point 목표는 몸 절반이 지형에 박혀 위로 튕겨 나갔음)
+        Vector2 target = GetBodyCastTarget(start, dashDirection, greenDashRange);
 
         rb.gravityScale = 0f;
         state.isDashing = true;

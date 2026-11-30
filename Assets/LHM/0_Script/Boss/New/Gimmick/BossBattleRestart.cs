@@ -58,11 +58,18 @@ namespace UnMachine.Boss
             _pendingScenePath = null;
         }
 
+        /// <summary>
+        /// 이 씬이 사망 후 재시작으로 열렸는지 (<see cref="ApplyPendingRestore"/> 뒤에 읽는다). 등장 컷씬 건너뛰기용.
+        /// (2026-11-30 최상희 추가: BossController 가 재시작 때 등장 컷씬을 건너뛰도록. 재시작 판정 자체는 그대로)
+        /// </summary>
+        public bool IsRestarted { get; private set; }
+
         /// <summary>재시작으로 열린 씬이면 플레이어 HP·스태미나·게이지를 채운다 (보스 Start 에서 1회).</summary>
         public void ApplyPendingRestore()
         {
             bool isRestarted = _pendingScenePath != null && _pendingScenePath == _boss.gameObject.scene.path;
             _pendingScenePath = null;
+            IsRestarted = isRestarted; // 2026-11-30 최상희 추가
             if (!isRestarted)
             {
                 return;

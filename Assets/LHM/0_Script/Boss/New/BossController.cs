@@ -154,6 +154,9 @@ public class BossController : MonoBehaviour, IDamageable
     [SerializeField] private float _restartDelaySeconds = 0.35f;
     [Tooltip("화면이 어두워지는 시간 (초)")]
     [SerializeField] private float _restartFadeSeconds = 0.4f;
+    // 2026-11-30 최상희 추가: 다시 시작할 때 등장 컷씬 건너뛰기 (BossBattleRestart.IsRestarted 사용)
+    [Tooltip("On = 사망 후 다시 시작할 때 등장 컷씬을 건너뛰고 바로 전투 (처음 입장 때는 그대로 재생)")]
+    [SerializeField] private bool _skipIntroOnRestart = true;
 
     private UnMachine.Boss.BossBattleRestart _battleRestart;
 
@@ -299,8 +302,15 @@ public class BossController : MonoBehaviour, IDamageable
 
         SetupBattleRestart();
 
+        // (2026-11-30 최상희 추가) 사망 후 다시 시작: 등장 연출 없이 바로 전투 (컷씬 건너뛰기와 같음 — 보스는 씬 배치 위치 그대로)
+        if (_skipIntroOnRestart && _battleRestart != null && _battleRestart.IsRestarted)
+        {
+            GameLog.Info("[Boss] 다시 시작 → 등장 컷씬 건너뜀", this);
+            ChangeState(BossState.Appearing);
+            FinishAppearing();
+        }
         // 등장 연출 시작 (2026-11-30: 컷씬 On 이면 새 등장 컷씬, Off 면 예전 낙하)
-        if (_useIntroCutscene)
+        else if (_useIntroCutscene)
             RunIntroCutsceneAsync().Forget();
         else
             StartCoroutine(AppearingSequence());

@@ -37,6 +37,10 @@ public class PlayerMove : MonoBehaviour
     private float _jumpGroundLock;  // 점프 직후 아직 남아 있는 바닥 판정을 무시하는 시간
     private bool _inJump;           // 점프해서 떠 있는 중 (정점 중력 완화용)
 
+    // 직전 FixedUpdate에서 스크립트가 넣은 상하 속도. 공중에서 이보다 커졌다면(중력은 줄이기만 하므로)
+    // 모서리 충돌 해소로 물리 엔진이 밀어 올린 것 → 되돌린다. NaN = 이번엔 검사 안 함
+    private float _airVelYGuard = float.NaN;
+
     // ── 낙하 ─────────────────────────────────
     [Header("낙하")]
     [SerializeField] private float maxFallSpeed = 15f;
@@ -235,6 +239,7 @@ public class PlayerMove : MonoBehaviour
         // 대화 중: 입력 없이 수평 정지, 중력만 작용 (공중이면 착지)
         if (UpdateDialogueState())
         {
+            _airVelYGuard = float.NaN;
             rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
             return;
         }
@@ -254,17 +259,22 @@ public class PlayerMove : MonoBehaviour
 
         // Dash / Tackle 중에는 PlayerDash가 물리를 전담
         if (state.isDashing || state.isRedDashPlaying)
+        {
+            _airVelYGuard = float.NaN;
             return;
+        }
 
         // 등반 중에는 등반 물리만 처리
         if (isClimbing)
         {
+            _airVelYGuard = float.NaN;
             ApplyClimbMovement();
             return;
         }
 
         ApplyMovement();
         ApplyWallSlide();
+        _airVelYGuard = rb.linearVelocityY;
         RotateSprite(); // ApplyWallSlide가 갱신한 바라보는 방향을 같은 프레임에 반영
         ApplyAnimation();
     }
@@ -403,6 +413,11 @@ public class PlayerMove : MonoBehaviour
 
         float y = rb.linearVelocity.y;
         bool airborne = !state.isGrounded && !state.isOnCeiling && !state.isWallSliding && !IsBlueFalling;
+
+        // 공중에서 모서리에 걸리면 원형 콜라이더가 밀려나며 위로 튕김(점프 중 살짝 솟음, 대시 후 급상승)
+        // → 직전에 넣은 속도보다 위로 커진 만큼은 충돌로 생긴 것이므로 버림
+        if (airborne && !float.IsNaN(_airVelYGuard) && y > _airVelYGuard + 0.01f)
+            y = _airVelYGuard;
 
         if (airborne && _inJump && Mathf.Abs(y) < apexSpeedThreshold)
         {
@@ -731,6 +746,9 @@ public class PlayerMove : MonoBehaviour
     {
         // 파랑 칩 내려찍기(스페이스)와 키가 겹치므로 낙하 중에는 점프 무시
         if (!Input.GetKeyDown(KeyCode.Space) || state.isDashing || IsBlueFalling) return;
+
+        // 점프로 넣는 위쪽 속도는 정상 → 다음 FixedUpdate의 튕김 방지 검사에서 제외
+        _airVelYGuard = float.NaN;
 
         // 천장 붙기 상태에서 Space → 분리 후 아래로
         if (state.isOnCeiling)

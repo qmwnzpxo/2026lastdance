@@ -377,18 +377,11 @@ public partial class PlayerDash : MonoBehaviour
     {
         dashDirection = dir;
 
-        Vector2 origin = (Vector2)transform.position;
-        Vector2 rayOrigin = origin + dashDirection * 0.05f;
-
-        RaycastHit2D groundHit = SolidPhysics.Raycast(
-            origin, dashDirection, dashRange, playerMove.GroundLayer);
-
         await CustomTime.WaitForScaledSeconds(0.06f, state.category, cts);
-        
-        dashTargetPosition = groundHit.collider != null
-            ? groundHit.point - dashDirection
-            : origin + dashDirection * dashRange;
 
+        // 대기(0.06초) 동안 움직였을 수 있으므로 현재 위치 기준으로 목표 계산
+        Vector2 origin = rb.position;
+        dashTargetPosition = GetBodyCastTarget(origin, dashDirection, dashRange);
 
         //if (state.TryUseDashGauge(state.DashCost))
         TriggerDash(origin);
@@ -509,6 +502,26 @@ public partial class PlayerDash : MonoBehaviour
     #endregion
     // ────────────────────────────────────────
     #region 공통 유틸
+
+    /// <summary>
+    /// 몸(원형 콜라이더) 크기 그대로 CircleCast 해서, from(rb 위치)에서 dir로 distance만큼 갈 때
+    /// 지형에 박히지 않고 실제로 도달할 수 있는 rb 위치를 반환한다.
+    /// 중심에서 쏘는 얇은 Raycast는 몸 옆의 모서리를 못 보고 지나쳐 목표가 모서리 속에 잡히고,
+    /// 물리 엔진이 겹침을 밀어내면서 플레이어가 위로 폭발적으로 튀어 오르던 문제의 원인이었음.
+    /// </summary>
+    private Vector2 GetBodyCastTarget(Vector2 from, Vector2 dir, float distance)
+    {
+        GetBodyCircle(out Vector2 bodyCenter, out float bodyRadius);
+        Vector2 centerOffset = bodyCenter - rb.position;
+        bodyCenter = from + centerOffset;
+
+        RaycastHit2D hit = SolidPhysics.CircleCastBlocking(
+            bodyCenter, bodyRadius, dir, distance, playerMove.GroundLayer);
+        Vector2 targetCenter = hit.collider != null
+            ? hit.centroid + hit.normal * BlueSkin
+            : bodyCenter + dir * distance;
+        return targetCenter - centerOffset;
+    }
 
     /// <summary>현재 마우스 커서 방향의 normalized 벡터를 반환한다.</summary>
     private Vector2 GetMouseDirection()
