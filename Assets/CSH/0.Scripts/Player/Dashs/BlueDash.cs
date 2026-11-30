@@ -20,15 +20,18 @@ public partial class PlayerDash : MonoBehaviour
             // 대시 경로 적 판정(SweepDashEnemies)의 시작점. 설정하지 않으면 이전 핑크 대시 시작점(또는 원점)부터 판정됨
             dashOrigin = rb.position;
 
-            Vector2 origin = (Vector2)transform.position + dashDirection * 0.05f;
-            RaycastHit2D groundHit = SolidPhysics.Raycast(
-                origin, dashDirection, dashRange, playerMove.GroundLayer);
-            // 벽·천장에 닿으면 표면에서 몸 반지름만큼 법선 방향으로 띄운 위치로 이동
-            // (표면 좌표 그대로 가면 몸이 지형에 박혀, 이어지는 낙하가 그 자리를 바닥으로 인식함)
-            GetBodyCircle(out _, out float bodyRadius);
-            dashTargetPosition = groundHit.collider != null
-                ? groundHit.point + groundHit.normal * (bodyRadius + BlueSkin)
-                : (Vector2)transform.position + dashDirection * dashRange;
+            // 몸(원형 콜라이더) 크기 그대로 CircleCast 해서 실제로 갈 수 있는 위치까지만 이동.
+            // 예전엔 중심에서 가는 Raycast로 목표를 잡아서, 좁은 곳에선 몸이 천장·벽 모서리에 먼저 걸려
+            // 실제 위치(모션)는 짧게 멈추는데 공격 판정(SweepDashEnemies)은 레이 끝까지 길게 나갔음.
+            GetBodyCircle(out Vector2 bodyCenter, out float bodyRadius);
+            Vector2 centerOffset = bodyCenter - rb.position; // rb 위치 → 콜라이더 중심
+            RaycastHit2D groundHit = SolidPhysics.CircleCastBlocking(
+                bodyCenter, bodyRadius, dashDirection, dashRange, playerMove.GroundLayer);
+            // hit.centroid = 원이 지형에 닿는 순간의 원 중심 → 표면에서 살짝 띄우고 rb 위치로 변환
+            Vector2 targetCenter = groundHit.collider != null
+                ? groundHit.centroid + groundHit.normal * BlueSkin
+                : bodyCenter + dashDirection * dashRange;
+            dashTargetPosition = targetCenter - centerOffset;
 
             _blueDashSecondInput = false;
 

@@ -47,10 +47,17 @@ namespace BossSystem
 
             int key = prefab.GetInstanceID();
 
-            GameObject go;
-            if (_pools.TryGetValue(key, out var stack) && stack.Count > 0)
+            // 풀은 static이라 씬이 바뀌어도 남는데, 풀에 든 오브젝트는 이전 씬과 함께 파괴됨.
+            // 파괴된 오브젝트를 꺼내면 MissingReferenceException → 건너뛰고 버린다.
+            GameObject go = null;
+            if (_pools.TryGetValue(key, out var stack))
             {
-                go = stack.Pop();
+                while (stack.Count > 0 && go == null)
+                    go = stack.Pop();
+            }
+
+            if (go != null)
+            {
                 go.transform.SetPositionAndRotation(pos, rot);
                 if (parent != null) go.transform.SetParent(parent);
             }

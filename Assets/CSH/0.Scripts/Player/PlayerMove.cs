@@ -98,6 +98,7 @@ public class PlayerMove : MonoBehaviour
 
     // ── 내부 필드 ────────────────────────────
     private Rigidbody2D rb;
+    private Collider2D bodyCollider;
     private float moveInput;
     private float verticalInput;
 
@@ -149,6 +150,7 @@ public class PlayerMove : MonoBehaviour
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
+        bodyCollider = GetComponent<Collider2D>();
         state = GetComponent<PlayerState>();
         ani = GetComponent<PlayerAnimation>();
         playerDash = GetComponent<PlayerDash>();
@@ -357,16 +359,48 @@ public class PlayerMove : MonoBehaviour
         }
         FlipYSprite(state.isOnCeiling);
 
-        bool blockedByWall = (state.isTouchingLWall || state.isTouchingRWall)
-                             && !state.isGrounded && !state.isOnCeiling;
         float scale = CustomTimeManager.Instance.PlayerTimeScale;
-        float xMove = blockedByWall ? 0f : moveInput * moveSpeed * scale;
+        float xMove = moveInput * moveSpeed * scale;
+
+        // 공중에서는 벽 "쪽으로" 미는 이동만 막음 (마찰로 벽에 달라붙는 것 방지).
+        // 벽 반대쪽 이동은 허용 → 발판 끝에서 떨어질 때 뒤쪽 벽(발판 옆면)에 걸려 흘러내리지 않음
+        if (!state.isGrounded && !state.isOnCeiling)
+        {
+            if (state.isTouchingLWall && xMove < 0f) xMove = 0f;
+            if (state.isTouchingRWall && xMove > 0f) xMove = 0f;
+        }
         rb.linearVelocity = new Vector2(xMove * (state.isPowerRun ? RunSpeed : 1f), NextVerticalSpeed());
+    }
+
+    /// <summary>
+    /// 땅 판정 중 높이를 고정하는 상태 (중력·상하 속도 0).
+    ///   - 입력 없이 가만히 서 있을 때
+    ///   - 몸 중심이 발판 끝을 넘어가 원형 콜라이더가 모서리에 걸쳐 있을 때 (이동 중 포함)
+    /// 모서리에서 원이 굴러 흘러내리지 않고, 땅 판정 박스가 발판을 완전히 벗어나는 순간 바로 떨어진다.
+    /// 평지·경사면에서 이동 중일 때는 중심 아래에 땅이 있으므로 고정하지 않는다 (경사 내려가기 유지).
+    /// </summary>
+    bool IsRestingOnGround =>
+        state.isGrounded && _jumpGroundLock <= 0f && !_inJump
+        && rb.linearVelocityY <= 0.01f
+        && !state.isWallSliding && !state.isOnCeiling && !state.isDashing
+        && !IsBlueFalling && !isClimbing
+        && (Mathf.Abs(moveInput) < 0.01f || IsOverLedgeEdge());
+
+    // 몸 중심 바로 아래에 땅이 없으면 발판 모서리에 걸친 상태
+    bool IsOverLedgeEdge()
+    {
+        if (bodyCollider == null) return false;
+        Bounds b = bodyCollider.bounds;
+        // 경사면에서도 닿도록 몸 높이 절반의 1.5배 + 여유
+        float dist = b.extents.y * 1.5f + 0.05f;
+        return !SolidPhysics.Raycast(b.center, Vector2.down, dist, walkableLayer);
     }
 
     // 낙하 가속, 점프 정점 중력 완화, 최대 낙하 속도
     float NextVerticalSpeed()
     {
+        if (IsRestingOnGround) return 0f;
+
         float y = rb.linearVelocity.y;
         bool airborne = !state.isGrounded && !state.isOnCeiling && !state.isWallSliding && !IsBlueFalling;
 
@@ -558,6 +592,9 @@ public class PlayerMove : MonoBehaviour
         else
         {
             RestoreGravity();
+            // 땅에 가만히 서 있으면 중력 끔 (원형 콜라이더가 모서리에서 천천히 미끄러져 떨어지는 것 방지)
+            if (IsRestingOnGround)
+                rb.gravityScale = 0f;
 
             // 벽 오르기(빠른 상승 속도) 중 벽에서 떨어지면 그 속도가 공중에 남아 솟구친다 → 상한 적용.
             // 벽 점프·자동 등반은 자체 속도를 쓰므로 제외
@@ -708,6 +745,7 @@ public class PlayerMove : MonoBehaviour
             rb.linearVelocity = new Vector2(rb.linearVelocity.x, jumpForce);
             _coyoteCounter = 0f;
             _jumpGroundLock = 0.1f;
+            RestoreGravity(); // 서 있는 동안 꺼 둔 중력을 점프 즉시 복구
             _inJump = true;
         }
         else if (state.isWallSliding && wallJumpCounter <= 0f)

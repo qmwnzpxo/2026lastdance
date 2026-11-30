@@ -60,8 +60,10 @@ namespace ItemSystem
 
         protected override void OnBroken()
         {
-            SpawnDrop();
+            // 상자는 먼저 끈다. 드랍 생성 중 예외가 나도 _isBroken만 켜진 채
+            // 상자가 남아 더 이상 맞지도 부서지지도 않는 상태가 되지 않게.
             gameObject.SetActive(false);
+            SpawnDrop();
         }
 
         private void SpawnDrop()

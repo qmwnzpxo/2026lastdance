@@ -68,6 +68,27 @@ public static class SolidPhysics
         return best;
     }
 
+    /// <summary>
+    /// 이동을 실제로 막는 면만 골라 가장 가까운 CircleCast 히트 반환.
+    /// 진행 방향과 마주 보는 면(법선·방향 내적 &lt; 0)만 인정 → 이미 닿아 있는 바닥에서 대각선으로 떠날 때
+    /// 그 바닥이 거리 0으로 잡혀 제자리에 멈추는 것을 막는다.
+    /// </summary>
+    public static RaycastHit2D CircleCastBlocking(Vector2 origin, float radius, Vector2 direction, float distance, int layerMask)
+    {
+        _hits.Clear();
+        Physics2D.CircleCast(origin, radius, direction, Filter(layerMask), _hits, distance);
+
+        RaycastHit2D best = default;
+        float bestDist = float.MaxValue;
+        foreach (var h in _hits)
+        {
+            if (h.collider == null || Vector2.Dot(h.normal, direction) >= 0f || h.distance >= bestDist) continue;
+            best = h;
+            bestDist = h.distance;
+        }
+        return best;
+    }
+
     public static Collider2D OverlapBox(Vector2 point, Vector2 size, float angle, int layerMask)
     {
         _cols.Clear();
