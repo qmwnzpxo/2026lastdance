@@ -18,6 +18,10 @@ public enum DroneState
 /// </summary>
 public class BossDrone : MonoBehaviour, IDamageable
 {
+    // 개체별 난수 (빨강 칩 되감기 뒤 다시 소환돼도 같은 값이 나오게 보스 난수에서 이어받음)
+    private UnMachine.Core.RewindableRandom _rng;
+    private UnMachine.Core.RewindableRandom Rng => _rng ??= UnMachine.Boss.BossRandom.CreateChild();
+
     [Header("드론 스탯")]
     [SerializeField] private float droneHP = 50f;
     [SerializeField] private float droneMoveSpeed = 3f;
@@ -86,6 +90,7 @@ public class BossDrone : MonoBehaviour, IDamageable
         if (playerTransform != null) player = playerTransform;
         if (controller != null) bossController = controller;
         assignedPattern = pattern;
+        _rng = UnMachine.Boss.BossRandom.CreateChild();
 
         // 파라미터 설정
         droneCount = parameters.count;
@@ -300,8 +305,8 @@ public class BossDrone : MonoBehaviour, IDamageable
     private Vector3 GetRandomMapPosition()
     {
         // 맵 범위 내 랜덤 좌표 (필요시 맵 경계에 따라 조정)
-        float randomX = Random.Range(-20f, 20f);
-        float randomY = Random.Range(5f, 15f);
+        float randomX = Rng.RangeLikeUnity(-20f, 20f);
+        float randomY = Rng.RangeLikeUnity(5f, 15f);
         return new Vector3(randomX, randomY, 0f);
     }
 

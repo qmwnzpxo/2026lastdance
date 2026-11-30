@@ -108,6 +108,15 @@ namespace UnMachine.Core.Boss
             return true;
         }
 
+        /// <summary>
+        /// 선택기를 거치지 않고 정한 단위를 기록만 한다 (빨강 칩 재생: 기록된 순서대로 쓸 때).
+        /// 재생이 끝나 선택기로 돌아가도 반복 방지가 이어지게.
+        /// </summary>
+        public void RecordExternal(SelectionUnit unit)
+        {
+            Record(unit);
+        }
+
         /// <summary>최근 선택 기록을 지운다 (새 전투 시작).</summary>
         public void ResetHistory()
         {

@@ -60,6 +60,8 @@ public partial class PlayerDash : MonoBehaviour
         CaptureEnemySnapshots();
         CaptureBossSnapshots();
         CaptureLockdownSnapshots();
+        // 끝날 때 보스의 패턴 기록·재생을 끝내기 위한 지역 사본 (bossSnapshots 는 재생 시작 때 비워지고, 새 레드대시가 덮어씀)
+        var bossRewinds = new List<(BossController boss, BossController.RewindSnapshot snap)>(bossSnapshots);
 
         var tmg = CustomTimeManager.Instance;
         ReleaseRedTimeScale(); // 이전 레드대시 요청이 남아 있으면 정리
@@ -153,6 +155,12 @@ public partial class PlayerDash : MonoBehaviour
             // CTS 취소든 정상 완료든 반드시 구독 해제
             combat.OnAttackInput -= RecordAttack;
             state.isRedDashRecording = false;
+
+            // 보스: 기록된 패턴 순서 재생 종료 → 평소 선택으로 (기록 중 취소돼도 기록을 끝냄)
+            foreach (var (boss, snap) in bossRewinds)
+            {
+                if (boss != null) boss.EndRewind(snap);
+            }
             // 씬 전환으로 파괴된 뒤면 스프라이트·잔상이 이미 없음
             if (!IsDestroyed)
             {

@@ -102,6 +102,13 @@ namespace UnMachine.Boss
         private CancellationTokenSource _patternCts;
         private bool _isRunning;
 
+        // 빨강 칩: 기록 중 고른 단위 → 재생 때 같은 순서로 다시 쓴다
+        private readonly List<SelectionUnit> _recordedUnits = new List<SelectionUnit>();
+        private readonly Queue<SelectionUnit> _replayUnits = new Queue<SelectionUnit>();
+        private bool _isRecordingUnits;
+        private int _rewindSession;
+        private ulong _randomAtPatternBegin; // 현재 단위를 고른 시점의 BossRandom 상태
+
         /// <summary>참조·설정이 정상이고 컴포넌트가 켜져 있어 루프를 맡을 수 있는지. BossController.Start 에서 확인한다.</summary>
         public bool IsReady => isActiveAndEnabled && _registry != null;
 
@@ -255,6 +262,7 @@ namespace UnMachine.Boss
             IRandom random = _useFixedSeed ? new SystemRandom(_seed) : new SystemRandom();
             _selector = new PatternSelector(_table, random, _isUnitAvailable);
             _bandTracker.Reset();
+            ClearRewindReplay();
             _isRunning = true;
 
             GameLog.Info($"[BossFlowDriver] 루프 시작 (페이즈 {phase})", this);
@@ -293,13 +301,17 @@ namespace UnMachine.Boss
                 BossFlowMachine.Snapshot flow,
                 SelectionUnit unit,
                 IBossPattern pattern,
-                PatternSelector.HistorySnapshot history)
+                PatternSelector.HistorySnapshot history,
+                ulong randomState,
+                int session)
             {
                 Machine = machine;
                 Flow = flow;
                 Unit = unit;
                 Pattern = pattern;
                 History = history;
+                RandomState = randomState;
+                Session = session;
             }
 
             internal BossFlowMachine Machine { get; } // 저장 뒤 StartLoop 로 새 머신이 생기면 되돌리지 않는다
@@ -307,12 +319,17 @@ namespace UnMachine.Boss
             internal SelectionUnit Unit { get; }
             internal IBossPattern Pattern { get; }
             internal PatternSelector.HistorySnapshot History { get; }
+            internal ulong RandomState { get; } // BossRandom 상태 (재생 때 패턴 안 랜덤이 같은 값으로)
+            internal int Session { get; }       // 기록 회차 (이전 빨강 칩의 정리가 새 기록을 지우지 않게)
 
             /// <summary>저장 당시 흐름 상태 (로그용).</summary>
             public BossFlowState State => Flow.State;
         }
 
-        /// <summary>현재 흐름을 저장한다. 루프가 돌지 않으면 false.</summary>
+        /// <summary>
+        /// 현재 흐름을 저장하고, 이후 고르는 단위 기록을 시작한다 (빨강 칩 기록 시작). 루프가 돌지 않으면 false.
+        /// 기록은 <see cref="RestoreRewind"/> 에서 재생 순서로 넘어가고, <see cref="EndRewind"/> 에서 끝난다.
+        /// </summary>
         public bool TryCaptureRewind(out RewindSnapshot snapshot)
         {
             if (!_isRunning || _machine == null)
@@ -321,9 +338,43 @@ namespace UnMachine.Boss
                 return false;
             }
 
+            // 예고·공격 중이면 되감을 때 그 단위를 예고부터 다시 하므로, 단위를 고른 시점의 난수로 되돌린다
+            // (공격 도중 저장하면 이미 쓴 난수를 재생 때 또 써서 이후 값이 한 칸씩 밀림)
+            BossFlowState state = _machine.State;
+            ulong randomState = state == BossFlowState.Telegraph || state == BossFlowState.Attacking
+                ? _randomAtPatternBegin
+                : BossRandom.CaptureState();
+
+            _rewindSession++;
+            _recordedUnits.Clear();
+            _replayUnits.Clear();
+            _isRecordingUnits = true;
+
             snapshot = new RewindSnapshot(
-                _machine, _machine.Capture(), _currentUnit, _currentPattern, _selector.CaptureHistory());
+                _machine, _machine.Capture(), _currentUnit, _currentPattern, _selector.CaptureHistory(),
+                randomState, _rewindSession);
             return true;
+        }
+
+        /// <summary>
+        /// 빨강 칩이 끝났을 때 (재생 완료·취소·되감기 실패). 기록·재생 순서를 정리하고 평소 선택으로 돌아간다.
+        /// 다른(새) 빨강 칩의 기록이면 무시한다.
+        /// </summary>
+        public void EndRewind(in RewindSnapshot snapshot)
+        {
+            if (snapshot.Session != _rewindSession)
+            {
+                return;
+            }
+
+            ClearRewindReplay();
+        }
+
+        private void ClearRewindReplay()
+        {
+            _isRecordingUnits = false;
+            _recordedUnits.Clear();
+            _replayUnits.Clear();
         }
 
         /// <summary>저장한 흐름으로 되돌릴 수 있는지 (같은 루프, 같은 페이즈, Dead·PhaseTransition 아님).</summary>
@@ -358,9 +409,25 @@ namespace UnMachine.Boss
             _currentPattern = snapshot.Pattern;
             _selector.RestoreHistory(snapshot.History);
 
+            // 기록 중 고른 단위를 재생 순서로 넘기고, 패턴 난수를 기록 시작 시점으로 (Restore 가 곧바로 Idle →
+            // 다음 선택을 할 수 있으므로 먼저 준비)
+            _replayUnits.Clear();
+            if (snapshot.Session == _rewindSession)
+            {
+                for (int i = 0; i < _recordedUnits.Count; i++)
+                {
+                    _replayUnits.Enqueue(_recordedUnits[i]);
+                }
+            }
+
+            _recordedUnits.Clear();
+            _isRecordingUnits = false;
+            BossRandom.RestoreState(snapshot.RandomState);
+
             bool isRestored = _machine.Restore(snapshot.Flow);
             GameLog.Info(
-                $"[BossFlowDriver] 빨강 칩 되감기 → {_machine.State} {_machine.StateRemaining:F2}s ({_currentUnit})", this);
+                $"[BossFlowDriver] 빨강 칩 되감기 → {_machine.State} {_machine.StateRemaining:F2}s ({_currentUnit}), " +
+                $"재생할 단위 {_replayUnits.Count}개", this);
             return isRestored;
         }
 
@@ -629,7 +696,14 @@ namespace UnMachine.Boss
 
         private void BeginNextPattern()
         {
-            if (TrySelectNextUnit(out SelectionUnit unit) && _registry.TryGet(unit, out IBossPattern pattern))
+            if (TryTakeReplayUnit(out SelectionUnit replayUnit, out IBossPattern replayPattern))
+            {
+                // 빨강 칩 재생: 기록 때 고른 단위를 같은 순서로
+                _currentUnit = replayUnit;
+                _currentPattern = replayPattern;
+                _selector.RecordExternal(replayUnit);
+            }
+            else if (TrySelectNextUnit(out SelectionUnit unit) && _registry.TryGet(unit, out IBossPattern pattern))
             {
                 _currentUnit = unit;
                 _currentPattern = pattern;
@@ -642,10 +716,40 @@ namespace UnMachine.Boss
                 _currentUnit = _fallbackUnit;
             }
 
+            _randomAtPatternBegin = BossRandom.CaptureState();
+            if (_isRecordingUnits)
+            {
+                _recordedUnits.Add(_currentUnit);
+            }
+
 #if UNITY_EDITOR
             RecordSelectionDebug();
 #endif
             _machine.Begin(_currentPattern.Timing);
+        }
+
+        /// <summary>
+        /// 빨강 칩 재생 순서에서 다음 단위를 꺼낸다. 순서가 비었거나, 지금 쓸 수 없는 단위(예: 드론이 남아 P6 불가)면
+        /// 기록과 이미 어긋난 것이므로 남은 순서를 버리고 false (평소 선택으로).
+        /// </summary>
+        private bool TryTakeReplayUnit(out SelectionUnit unit, out IBossPattern pattern)
+        {
+            pattern = null;
+            if (_replayUnits.Count == 0)
+            {
+                unit = default;
+                return false;
+            }
+
+            unit = _replayUnits.Dequeue();
+            if (IsUnitAvailable(unit) && _registry.TryGet(unit, out pattern))
+            {
+                return true;
+            }
+
+            GameLog.Warn($"[BossFlowDriver] 빨강 칩 재생: {unit} 사용 불가 → 남은 기록 {_replayUnits.Count}개 버리고 평소 선택", this);
+            _replayUnits.Clear();
+            return false;
         }
 
         private void StartCurrentPattern()

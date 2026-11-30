@@ -394,7 +394,7 @@ public class BossAttackPatterns : MonoBehaviour
         if (valid.Length == 0)
             return fallback;
 
-        return valid[Random.Range(0, valid.Length)].position;
+        return valid[UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(0, valid.Length)].position;
     }
 
     /// <summary>
@@ -411,7 +411,7 @@ public class BossAttackPatterns : MonoBehaviour
             totalWeight += weight;
         }
 
-        float randomValue = Random.Range(0f, totalWeight);
+        float randomValue = UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(0f, totalWeight);
         float cumulativeWeight = 0f;
 
         for (int i = 0; i < howitzerAmmoWeights.Length; i++)
@@ -440,7 +440,7 @@ public class BossAttackPatterns : MonoBehaviour
             totalWeight += weight;
         }
 
-        float randomValue = Random.Range(0f, totalWeight);
+        float randomValue = UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(0f, totalWeight);
         float cumulativeWeight = 0f;
 
         for (int i = 0; i < dronePatternWeights.Length; i++)
@@ -572,7 +572,7 @@ public class BossAttackPatterns : MonoBehaviour
             return AttackPattern.Stomp;
         }
 
-        int randomIndex = UnityEngine.Random.Range(0, available.Count);
+        int randomIndex = UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(0, available.Count);
         return available[randomIndex];
     }
 
@@ -894,7 +894,7 @@ public class BossAttackPatterns : MonoBehaviour
             }
 
             // X축 랜덤 좌표 선정 (+3 범위 증가 적용)
-            float randomX = UnityEngine.Random.Range(-(howitzerWarningRadius + 3f), howitzerWarningRadius + 3f);
+            float randomX = UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(-(howitzerWarningRadius + 3f), howitzerWarningRadius + 3f);
             
             // Y 좌표는 발판 높이가 아닌 플레이어 높이 기준으로 강제 고정
             float targetY = player != null ? player.position.y : basePos.y;

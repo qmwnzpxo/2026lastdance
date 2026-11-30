@@ -8,6 +8,10 @@ using System.Collections;
 /// </summary>
 public class BodyDrone : MonoBehaviour, IDamageable
 {
+    // 개체별 난수 (빨강 칩 되감기 뒤 다시 소환돼도 같은 값이 나오게 보스 난수에서 이어받음)
+    private UnMachine.Core.RewindableRandom _rng;
+    private UnMachine.Core.RewindableRandom Rng => _rng ??= UnMachine.Boss.BossRandom.CreateChild();
+
     [Header("드론 스탯")]
     [SerializeField] private float droneHP = 30f;
     [SerializeField] private float followSpeed = 5f;
@@ -70,6 +74,7 @@ public class BodyDrone : MonoBehaviour, IDamageable
     {
         if (isInitialized) return;
         isInitialized = true;
+        _rng = UnMachine.Boss.BossRandom.CreateChild();
 
         if (playerTransform != null) player = playerTransform;
         if (controller != null) bossController = controller;
@@ -167,8 +172,8 @@ public class BodyDrone : MonoBehaviour, IDamageable
         if (player != null)
         {
             Vector3 randomOffset = new Vector3(
-                Random.Range(-scatterRange, scatterRange),
-                Random.Range(-scatterRange, scatterRange),
+                Rng.RangeLikeUnity(-scatterRange, scatterRange),
+                Rng.RangeLikeUnity(-scatterRange, scatterRange),
                 0f
             );
             Vector3 scatterTarget = player.position + randomOffset;
@@ -210,15 +215,15 @@ public class BodyDrone : MonoBehaviour, IDamageable
             FireBullet();
 
             // 랜덤 대기 시간 (1~3초)
-            float waitTime = Random.Range(minFireInterval, maxFireInterval);
+            float waitTime = Rng.RangeLikeUnity(minFireInterval, maxFireInterval);
             yield return new WaitForSeconds(waitTime);
 
             // 새로운 랜덤 위치로 이동
             if (player != null)
             {
                 Vector3 randomOffset = new Vector3(
-                    Random.Range(-scatterRange, scatterRange),
-                    Random.Range(-scatterRange, scatterRange),
+                    Rng.RangeLikeUnity(-scatterRange, scatterRange),
+                    Rng.RangeLikeUnity(-scatterRange, scatterRange),
                     0f
                 );
                 Vector3 newTarget = player.position + randomOffset;

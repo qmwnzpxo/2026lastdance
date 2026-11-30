@@ -62,6 +62,14 @@ public class PlayerMove : MonoBehaviour
     [SerializeField] private float wallExitMaxUpSpeed = 4f;
     private bool _wasWallSliding;
 
+    [Tooltip("왼쪽 벽: 꺼짐 = A(벽 쪽) 상승 / D 하강, 켜짐 = A 하강 / D 상승")]
+    [SerializeField] private bool invertLeftWallAD = false;
+    [Tooltip("오른쪽 벽: 꺼짐 = D(벽 쪽) 상승 / A 하강, 켜짐 = D 하강 / A 상승")]
+    [SerializeField] private bool invertRightWallAD = false;
+    public bool InvertLeftWallAD { get => invertLeftWallAD; set => invertLeftWallAD = value; }
+    public bool InvertRightWallAD { get => invertRightWallAD; set => invertRightWallAD = value; }
+    private bool _ceilingWallInvert; // 천장에서 벽으로 넘어온 벽타기 동안 A/D 반전
+
     [Tooltip("벽붙기 판정을 켜기 위해 스페이스바를 눌러야 하는 최소 시간")]
     [SerializeField] private float wallGrabHoldTime = 0.1f;
     [Tooltip("스페이스바를 뗀 뒤 벽붙기 판정이 유지되는 시간")]
@@ -69,6 +77,13 @@ public class PlayerMove : MonoBehaviour
     private float _spaceHoldTimer;      // 스페이스바를 누르고 있는 시간
     private float _wallGrabReleaseTimer; // 뗀 뒤 남은 벽붙기 유지 시간
     private bool _wallGrabActive;        // 현재 벽붙기 판정 가능 여부
+
+    [Tooltip("대시가 끝난 뒤 스페이스 홀드 없이 벽에 붙을 수 있는 시간")]
+    [SerializeField] private float dashWallGrabTime = 0.1f;
+    [Tooltip("대시 종료 지점에서 이 거리 안에 벽이 있으면 벽에 밀착시켜 붙임 (대시는 벽 앞에서 멈추므로)")]
+    [SerializeField] private float dashWallSnapDistance = 1.2f;
+    private float _dashWallGrabTimer;    // 대시 후 벽붙기 허용 남은 시간
+    private bool _dashWallSnapPending;   // 대시 종료 직후 벽 밀착 시도 대기
 
     // ── 벽 끝 자동 등반 ──────────────────────
     [Header("벽 끝 자동 등반")]
@@ -116,6 +131,8 @@ public class PlayerMove : MonoBehaviour
     //public Vector2 GroundCheckSize => new Vector2(colMax.x - colMin.x, 0.1f);
     public SpriteRenderer SpriteRenderer => spriteRenderer;
     public Transform SpriteTransform => spriteTransform;
+    /// <summary>벽 끝 자동 등반 중 (이 동안 플레이어 입력 무시)</summary>
+    public bool IsClimbing => isClimbing;
     private bool _dashJustStopped;
 
     void OnDashStopped()
@@ -124,6 +141,10 @@ public class PlayerMove : MonoBehaviour
         // 대시는 한 물리 프레임에 끝날 수 있어, 땅에서 쌓인 코요테 시간을 여기서 비움 (대시 후 공중 점프 방지)
         _coyoteCounter = 0f;
         _inJump = false;
+
+        // 대시로 벽에 닿으면 스페이스 홀드 없이 벽타기
+        _dashWallGrabTimer = dashWallGrabTime;
+        _dashWallSnapPending = true;
     }
 
     private bool _runToggled; // 토글 방식 달리기가 켜져 있는지
@@ -190,9 +211,20 @@ public class PlayerMove : MonoBehaviour
             return;
         }
 
+        // 벽 끝 자동 등반 중: 플레이어 입력은 모두 무시하고 등반 완료 체크만
+        if (isClimbing)
+        {
+            moveInput = 0f;
+            verticalInput = 0f;
+            _spaceHoldTimer = 0f;
+            HandleClimbEdge();
+            return;
+        }
+
         HandlePowerRun();
         HandleCeilingAttach();
         HandleWallGrabInput();
+        HandleDashWallGrab();
         HandleWallSlide();
         UpdateCoyoteTime();
         HandleJump();
@@ -385,15 +417,21 @@ public class PlayerMove : MonoBehaviour
         bool pressingAwayFromWall = (state.isTouchingLWall && moveInput >  0.1f)
                                   ||(state.isTouchingRWall && moveInput < -0.1f);
 
+        // 붙은 벽 방향별 설정에 따라 A/D의 상승·하강을 뒤바꿈
+        bool invert = state.isTouchingLWall ? invertLeftWallAD : invertRightWallAD;
+        if (_ceilingWallInvert)
+            invert = !invert;
+        bool pressingUp   = invert ? pressingAwayFromWall : pressingTowardWall;
+        bool pressingDown = invert ? pressingTowardWall   : pressingAwayFromWall;
 
         float targetSlideSpeed;
 
-        if (verticalInput > 0 || pressingTowardWall)
+        if (verticalInput > 0 || pressingUp)
         {
             targetSlideSpeed = -wallSlideSpeedUp * (state.isPowerRun ? RunSpeed : 1f);
             isWallSlideDown = state.isTouchingRWall;
         }
-        else if (verticalInput < 0 || pressingAwayFromWall)
+        else if (verticalInput < 0 || pressingDown)
         {
             targetSlideSpeed = -wallSlideSpeedDown * (state.isPowerRun ? RunSpeed : 1f);
             isWallSlideDown = !state.isTouchingRWall;
@@ -449,15 +487,66 @@ public class PlayerMove : MonoBehaviour
         }
     }
 
+    // 대시 종료 후 dashWallGrabTime 동안 벽붙기 허용. 종료 직후 한 번, 대시 방향 앞의 벽에 밀착시킴
+    void HandleDashWallGrab()
+    {
+        if (_dashWallGrabTimer <= 0f) return;
+
+        // 연속 대시·천장 붙기·파랑 낙하 중이면 취소
+        if (state.isDashing || state.isOnCeiling || IsBlueFalling)
+        {
+            _dashWallGrabTimer = 0f;
+            _dashWallSnapPending = false;
+            return;
+        }
+
+        _dashWallGrabTimer -= CustomTime.ScaledDeltaTime(state.category);
+
+        if (_dashWallSnapPending)
+        {
+            _dashWallSnapPending = false;
+            TrySnapToWall();
+        }
+    }
+
+    void TrySnapToWall()
+    {
+        if (state.isTouchingLWall || state.isTouchingRWall) return;
+
+        Vector2 dir = _lastFacingRight ? Vector2.right : Vector2.left;
+        RaycastHit2D hit = SolidPhysics.Raycast(wallCheck.position, dir, dashWallSnapDistance, groundLayer);
+        if (hit.collider == null || hit.distance <= 0f || Mathf.Abs(hit.normal.x) < wallNormalMinX) return;
+
+        // 벽 감지 레이가 확실히 닿는 거리까지 벽 쪽으로 이동
+        float delta = hit.distance - wallCheckDistance * 0.8f;
+        if (delta > 0f)
+            rb.position += dir * delta;
+
+        if (_lastFacingRight) state.isTouchingRWall = true;
+        else state.isTouchingLWall = true;
+    }
+
     // 파랑 칩 낙하 강타 중에는 벽붙기 금지
     bool IsBlueFalling => playerDash != null && playerDash.IsBlueFalling;
 
     void HandleWallSlide()
     {
+        // 천장에 붙은 상태에서 벽 쪽으로 이동하면 스페이스 홀드 없이 바로 벽타기로 전환
+        bool ceilingToWall = state.isOnCeiling
+            && ((state.isTouchingLWall && moveInput < -0.1f)
+             || (state.isTouchingRWall && moveInput >  0.1f))
+            && !state.isDashing && !IsBlueFalling && !state.isExhausted;
+        if (ceilingToWall)
+        {
+            DetachFromCeiling();
+            // 천장에서 벽으로 넘어간 경우, 이번 벽타기 동안 A/D 상승·하강 반전 (벽 쪽 키를 계속 누르면 하강)
+            _ceilingWallInvert = true;
+        }
+
         // 벽에 새로 붙는 순간만 스페이스 판정 창(_wallGrabActive)을 요구하고,
         // 이미 붙어 있는 상태는 기존 조건대로 유지
         state.isWallSliding =
-            (_wallGrabActive || _wasWallSliding)
+            (_wallGrabActive || _wasWallSliding || ceilingToWall || _dashWallGrabTimer > 0f)
             && (state.isTouchingLWall || state.isTouchingRWall)
             //&& !state.isGrounded
             && !state.isOnCeiling
@@ -466,6 +555,7 @@ public class PlayerMove : MonoBehaviour
             && !state.isExhausted;
         if(state.isWallSliding)
         {
+            _dashWallGrabTimer = 0f; // 붙었으면 대시 벽붙기 창 종료
             rb.gravityScale = 0f;
             if (verticalInput == 0 && moveInput == 0 && !state.isWallJumping)
             {
@@ -484,6 +574,9 @@ public class PlayerMove : MonoBehaviour
                 rb.linearVelocityY = wallExitMaxUpSpeed;
             }
         }
+        // 벽에서 떨어지면 천장→벽 반전 해제
+        if (!state.isWallSliding)
+            _ceilingWallInvert = false;
         _wasWallSliding = state.isWallSliding;
     }
 

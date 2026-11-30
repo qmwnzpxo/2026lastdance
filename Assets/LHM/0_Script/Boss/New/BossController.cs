@@ -2157,6 +2157,7 @@ public class BossController : MonoBehaviour, IDamageable
         internal bool HasBody;
         internal Vector2 Velocity;
         internal float Hp;
+        internal ulong RandomState; // 레거시 흐름용 BossRandom 상태 (v2 는 Flow 안에 따로 저장)
         internal readonly List<GameObject> Drones = new List<GameObject>();
 
         internal bool HasFlow;
@@ -2183,6 +2184,7 @@ public class BossController : MonoBehaviour, IDamageable
             HasBody = rb2d != null,
             Velocity = rb2d != null ? rb2d.linearVelocity : Vector2.zero,
             Hp = currentHP,
+            RandomState = UnMachine.Boss.BossRandom.CaptureState(),
         };
 
         for (int i = 0; i < activeDrones.Count; i++)
@@ -2275,10 +2277,23 @@ public class BossController : MonoBehaviour, IDamageable
         }
         else
         {
+            UnMachine.Boss.BossRandom.RestoreState(snapshot.RandomState);
             ChangeState(BossState.Idle);
         }
 
         GameLog.Info($"[Boss] 빨강 칩 되감기 완료 (저장 상태 {snapshot.State}, 위치 {snapshot.Position})", this);
         return true;
+    }
+
+    /// <summary>
+    /// 빨강 칩이 끝났을 때 (재생 완료·기록 중 취소·되감기 실패 모두). 기록된 패턴 순서 재생을 끝내고 평소 선택으로.
+    /// 그 사이 새 빨강 칩이 시작됐으면 새 기록은 건드리지 않는다.
+    /// </summary>
+    public void EndRewind(RewindSnapshot snapshot)
+    {
+        if (snapshot == null || !snapshot.HasFlow || _flowDriver == null)
+            return;
+
+        _flowDriver.EndRewind(snapshot.Flow);
     }
 }

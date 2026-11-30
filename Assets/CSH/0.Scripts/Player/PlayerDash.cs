@@ -274,6 +274,9 @@ public partial class PlayerDash : MonoBehaviour
         // (아래 분기 중 일부가 빨강 재생 확인보다 먼저 있어서 맨 앞에서 막음)
         if (state.isRedDashPlaying) return;
 
+        // 벽 끝 자동 등반 중엔 입력 무시
+        if (playerMove != null && playerMove.IsClimbing) return;
+
         if (_blueDashSecondInput) return;
 
         // ─── 파랑 칩: 대시가 끝난 뒤 착지 전이면 우클릭/스페이스 → 낙하 ───

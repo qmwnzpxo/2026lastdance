@@ -116,6 +116,8 @@ public class PlayerCombat : MonoBehaviour
     {
         if (!Input.GetMouseButtonDown(0)) return;
         if (state.isAttacking) return;
+        // 벽 끝 자동 등반 중엔 공격 입력 무시
+        if (playerMove != null && playerMove.IsClimbing) return;
         // 빨강 칩 재생 중엔 직접 공격 불가 (기록된 공격만 TriggerRedDashAttack으로 재생)
         if (state.isRedDashPlaying) return;
 

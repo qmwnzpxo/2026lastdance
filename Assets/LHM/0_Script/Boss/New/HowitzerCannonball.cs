@@ -543,9 +543,9 @@ public class HowitzerCannonball : MonoBehaviour
                 if (pelletRb != null)
                 {
                     // 랜덤 각도로 위로 솟구침
-                    float angle = Random.Range(bounceMinAngle, bounceMaxAngle) * Mathf.Deg2Rad;
+                    float angle = Rng.RangeLikeUnity(bounceMinAngle, bounceMaxAngle) * Mathf.Deg2Rad;
                     // 왼쪽 또는 오른쪽 랜덤 방향
-                    float directionX = Random.Range(0, 2) == 0 ? -1f : 1f;
+                    float directionX = Rng.RangeLikeUnity(0, 2) == 0 ? -1f : 1f;
                     Vector2 direction = new Vector2(directionX * Mathf.Cos(angle), Mathf.Sin(angle));
                     pelletRb.linearVelocity = direction * bounceSpeed;
 
@@ -631,8 +631,13 @@ public class HowitzerCannonball : MonoBehaviour
     /// <summary>현재 탄종 (경고 마커 색 구분용, 2026-11-30).</summary>
     public HowitzerAmmoType AmmoType => ammoType;
 
+    // 개체별 난수 (빨강 칩 되감기 뒤 다시 발사돼도 바운스 파편이 같은 방향으로 튀게 보스 난수에서 이어받음)
+    private UnMachine.Core.RewindableRandom _rng;
+    private UnMachine.Core.RewindableRandom Rng => _rng ??= UnMachine.Boss.BossRandom.CreateChild();
+
     public void SetAmmoType(HowitzerAmmoType type)
     {
+        _rng = UnMachine.Boss.BossRandom.CreateChild(); // 발사 때 1회 (패턴 흐름 순서로 호출됨)
         ammoType = type;
         ApplyAmmoLook(); // 공중 폭발탄 외형 구분 (2026-11-30)
     }
