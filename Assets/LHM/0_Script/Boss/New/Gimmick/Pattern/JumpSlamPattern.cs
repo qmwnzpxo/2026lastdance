@@ -52,6 +52,8 @@ namespace UnMachine.Boss
         private Sprite _centerSprite;
         private Sprite _bottomSprite;
         private bool _isOffscreen;
+        private bool _isRunning;
+        private Vector3 _launchPosition;
         private Vector2 _lastLandingCenter;
         private Vector2 _lastLandingSize;
 
@@ -126,6 +128,16 @@ namespace UnMachine.Boss
         /// <summary>디버그: 마지막 착지 판정 박스 크기.</summary>
         public Vector2 LastLandingSize => _lastLandingSize;
 
+        /// <summary>
+        /// 점프 중(도약~착지 전)이면 도약을 시작한 바닥 위치를 준다. 빨강 칩 되감기가 공중 위치를 저장하면
+        /// 다시 시작한 점프가 그 높이를 바닥으로 삼아 천장 위에 갇힌다 (BUG-031·032).
+        /// </summary>
+        public bool TryGetLaunchPosition(out Vector3 position)
+        {
+            position = _launchPosition;
+            return _isRunning;
+        }
+
         /// <inheritdoc />
         public async UniTask<PatternResult> RunAsync(BossController boss, CancellationToken ct)
         {
@@ -141,6 +153,8 @@ namespace UnMachine.Boss
             }
 
             _model.Start(start.x, start.y, _config.AirY, minX, maxX);
+            _launchPosition = start;
+            _isRunning = true;
             StopBody();
             SetTrigger(_hasLaunchTrigger, _launchTriggerHash);
             string launchFx = PlayLaunchFeedback(new Vector3(start.x, _config.GroundY, start.z), halfWidth);
@@ -176,6 +190,7 @@ namespace UnMachine.Boss
             }
             finally
             {
+                _isRunning = false;
                 if (!isLanded && _bossTransform != null)
                 {
                     // 인터럽트(전환·사망): 공중에 남지 않게 현재 x 의 바닥으로

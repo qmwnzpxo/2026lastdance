@@ -357,6 +357,16 @@ namespace UnMachine.Boss
         }
 
         /// <summary>
+        /// 되감기에 저장할 보스 위치. P1 점프(콤보 안 포함) 중이면 공중 위치 대신 도약한 바닥 위치를 준다
+        /// (되감으면 그 단위를 예고부터 다시 하므로). 그 외에는 false → 현재 위치를 그대로 저장한다.
+        /// </summary>
+        public bool TryGetRewindPosition(out Vector3 position)
+        {
+            position = default;
+            return _jumpSlamPattern != null && _jumpSlamPattern.TryGetLaunchPosition(out position);
+        }
+
+        /// <summary>
         /// 빨강 칩이 끝났을 때 (재생 완료·취소·되감기 실패). 기록·재생 순서를 정리하고 평소 선택으로 돌아간다.
         /// 다른(새) 빨강 칩의 기록이면 무시한다.
         /// </summary>

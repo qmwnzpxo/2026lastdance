@@ -147,6 +147,16 @@ public class BossController : MonoBehaviour, IDamageable
     [Tooltip("착지 지점 경고 그림자 최대 폭")]
     [SerializeField] private float _introShadowWidth = 7f;
 
+    [Header("플레이어 사망 시 다시 시작 (v2, BUG-037)")]
+    [Tooltip("On = 보스전 중 플레이어가 죽으면 이 씬을 다시 불러 처음부터. Off = 기존 부활 (보스 HP 유지)")]
+    [SerializeField] private bool _restartOnPlayerDeath = true;
+    [Tooltip("사망 후 화면이 어두워지기 시작할 때까지 (초). 페이드와 합쳐 0.85초(PlayerState 부활)보다 짧게")]
+    [SerializeField] private float _restartDelaySeconds = 0.35f;
+    [Tooltip("화면이 어두워지는 시간 (초)")]
+    [SerializeField] private float _restartFadeSeconds = 0.4f;
+
+    private UnMachine.Boss.BossBattleRestart _battleRestart;
+
     [Header("v2 흐름 (T31, BACKLOG Q19 C)")]
     [Tooltip("On = 전투 시작 후 BossFlowDriver 가 Idle~Resting 루프를 소유. Off = 기존 코루틴 흐름 그대로")]
     [SerializeField] private bool _useFlowV2 = false;
@@ -287,11 +297,32 @@ public class BossController : MonoBehaviour, IDamageable
         if (_useFlowV2 && !_isFlowV2Active)
             GameLog.Error(this, "[Boss] useFlowV2 On 이지만 BossFlowDriver 가 없거나 준비되지 않음 → 기존 흐름으로 동작");
 
+        SetupBattleRestart();
+
         // 등장 연출 시작 (2026-11-30: 컷씬 On 이면 새 등장 컷씬, Off 면 예전 낙하)
         if (_useIntroCutscene)
             RunIntroCutsceneAsync().Forget();
         else
             StartCoroutine(AppearingSequence());
+    }
+
+    /// <summary>(BUG-037) 플레이어 사망 감시를 준비한다. 시네마틱 씬(레거시 흐름)에서는 쓰지 않는다.</summary>
+    private void SetupBattleRestart()
+    {
+        if (!_restartOnPlayerDeath || !_isFlowV2Active || player == null)
+            return;
+
+        // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/PlayerState — 사망 여부 읽기 (원본 수정 없음)
+        PlayerState playerState = player.GetComponentInParent<PlayerState>();
+        if (playerState == null)
+        {
+            GameLog.Warn("[Boss] player 에 PlayerState 가 없음 → 사망 시 다시 시작 안 함", this);
+            return;
+        }
+
+        _battleRestart = new UnMachine.Boss.BossBattleRestart(
+            this, playerState, _restartDelaySeconds, _restartFadeSeconds);
+        _battleRestart.ApplyPendingRestore();
     }
 
     /// <summary>(2026-11-30) 등장 컷씬 → 끝나면(건너뛰어도) 전투 시작. 무적(Appearing)은 컷씬 내내 유지.</summary>
@@ -1416,6 +1447,9 @@ public class BossController : MonoBehaviour, IDamageable
         }
     }
 
+    /// <summary>facing 이 잠겨 있는지 (공격 중). 사격이 등 뒤로 나가지 않게 할 때 쓴다 (BUG-038).</summary>
+    public bool IsFacingLocked => _facingLocked;
+
     /// <summary>
     /// (v2 P1) 화면 밖 동안 피해를 거부한다. 자물쇠 표시(IsInvulnerable)·InvulnerableChanged 는 바뀌지 않는다. (T46)
     /// </summary>
@@ -1436,6 +1470,8 @@ public class BossController : MonoBehaviour, IDamageable
     {
         // 매 프레임 플레이어 방향으로 보스 회전
         FacePlayer();
+
+        _battleRestart?.Tick();
 
 #if UNITY_EDITOR
         if (Input.GetKeyDown(KeyCode.F6))
@@ -2198,6 +2234,10 @@ public class BossController : MonoBehaviour, IDamageable
             snapshot.HasFlow = _flowDriver.TryCaptureRewind(out snapshot.Flow);
             if (!snapshot.HasFlow)
                 return null; // 루프 시작 전 → 되감을 흐름이 없음
+
+            // P1 점프 중이면 공중 높이를 저장하지 않는다 (BUG-031·032: 되감은 뒤 천장 위에 갇힘)
+            if (_flowDriver.TryGetRewindPosition(out Vector3 groundedPosition))
+                snapshot.Position = groundedPosition;
 
             snapshot.Groggy = GetComponent<UnMachine.Boss.BossGroggyDriver>();
             snapshot.HasGroggy = snapshot.Groggy != null && snapshot.Groggy.TryCaptureRewind(out snapshot.GroggyGauge);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -16,7 +17,8 @@ namespace UnMachine.Boss
     /// </summary>
     /// <remarks>
     /// 카메라는 움직이지 않는다 (CameraFollow 줌은 플레이어 추적용이라 꼬임) — 흔들림만.
-    /// 플레이어 정지 = CustomTimeManager Player 배율 0 요청 (CSH 코드 수정 없음). 끝나거나 취소되면 반드시 해제.
+    /// 플레이어 정지 = CustomTimeManager Player 배율 0 요청 + 이동·대시·공격 컴포넌트 끄기 (CSH 코드 수정 없음).
+    /// 배율만 0 이면 점프는 속도를 직접 넣어 그대로 나간다 (BUG-033). 끝나거나 취소되면 반드시 해제.
     /// UI·이펙트는 코드로 만들고 끝나면 파괴한다.
     /// </remarks>
     public sealed class BossIntroCutscene
@@ -59,6 +61,7 @@ namespace UnMachine.Boss
         private Vector3 _target;
         private float _groundY;
         private bool _isSkipped;
+        private readonly List<Behaviour> _lockedInputs = new List<Behaviour>(3);
 
         // 만든 오브젝트 (끝나면 파괴)
         private GameObject _canvasRoot;
@@ -106,6 +109,7 @@ namespace UnMachine.Boss
             GameLog.Info("[BossIntro] 등장 컷씬 시작 (Esc/Enter 건너뛰기)", boss);
             try
             {
+                LockPlayerInput(boss.GetPlayer());
                 BuildUi();
                 _bossTransform.position = _target + Vector3.up * _settings.FallHeight; // 화면 위에서 대기
 
@@ -185,6 +189,7 @@ namespace UnMachine.Boss
                 }
 
                 RestoreBodyColor();
+                UnlockPlayerInput();
                 if (timeManager != null)
                 {
                     timeManager.Release(ref freeze);
@@ -193,6 +198,51 @@ namespace UnMachine.Boss
                 Cleanup();
                 GameLog.Info($"[BossIntro] 등장 컷씬 끝 ({(_isSkipped ? "건너뜀" : "완료")})", boss);
             }
+        }
+
+        // ───────────── 플레이어 입력 잠금 ─────────────
+
+        private void LockPlayerInput(Transform player)
+        {
+            if (player == null)
+            {
+                return;
+            }
+
+            // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/PlayerMove·PlayerDash·PlayerCombat — 컷씬 동안 컴포넌트만 끔 (원본 수정 없음)
+            PlayerDash dash = player.GetComponentInParent<PlayerDash>();
+            if (dash != null)
+            {
+                dash.CancelAllDashes(); // 대시 도중 시작되면 중력 0 인 채 남지 않게 먼저 끝낸다
+            }
+
+            LockInput(dash);
+            LockInput(player.GetComponentInParent<PlayerMove>());
+            LockInput(player.GetComponentInParent<PlayerCombat>());
+        }
+
+        private void LockInput(Behaviour input)
+        {
+            if (input == null || !input.enabled)
+            {
+                return; // 원래 꺼져 있던 것은 나중에 켜지 않는다
+            }
+
+            input.enabled = false;
+            _lockedInputs.Add(input);
+        }
+
+        private void UnlockPlayerInput()
+        {
+            for (int i = 0; i < _lockedInputs.Count; i++)
+            {
+                if (_lockedInputs[i] != null)
+                {
+                    _lockedInputs[i].enabled = true;
+                }
+            }
+
+            _lockedInputs.Clear();
         }
 
         // ───────────── 진행 ─────────────

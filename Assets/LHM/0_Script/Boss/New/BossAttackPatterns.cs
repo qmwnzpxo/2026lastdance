@@ -661,6 +661,23 @@ public class BossAttackPatterns : MonoBehaviour
     }
 
     /// <summary>
+    /// 방향이 잠긴 공격 중 플레이어가 등 뒤로 넘어갔으면 조준을 앞쪽으로 뒤집는다 (높이는 유지, BUG-038).
+    /// 발사구가 아니라 몸 중심 기준으로 판단한다 (몸에 붙은 플레이어는 발사구보다 뒤에 있어도 앞으로 본다).
+    /// </summary>
+    private Vector3 KeepInFront(Vector3 direction)
+    {
+        if (bossController == null || !bossController.IsFacingLocked)
+            return direction;
+
+        float facing = GetFacingX();
+        bool isBehind = (player.position.x - transform.position.x) * facing < 0f;
+        if (isBehind)
+            direction.x = Mathf.Abs(direction.x) * facing;
+
+        return direction;
+    }
+
+    /// <summary>
     /// 총알 발사
     /// </summary>
     private void FireBullet()
@@ -695,8 +712,8 @@ public class BossAttackPatterns : MonoBehaviour
         }
 
 
-        // 플레이어 방향 계산
-        Vector3 direction = (player.position - firePosition).normalized;
+        // 플레이어 방향 계산 (등 뒤면 앞쪽으로)
+        Vector3 direction = KeepInFront((player.position - firePosition).normalized);
 
         // 총알 스크립트 설정
         BossProjectile projectile = bullet.GetComponent<BossProjectile>();
@@ -1017,8 +1034,8 @@ public class BossAttackPatterns : MonoBehaviour
 
 
 
-        // 플레이어 방향 계산
-        Vector3 direction = (player.position - firePosition).normalized;
+        // 플레이어 방향 계산 (등 뒤면 앞쪽으로)
+        Vector3 direction = KeepInFront((player.position - firePosition).normalized);
 
         // BossProjectile로 포물선 탄도 발사
         BossProjectile projectile = cannonball.GetComponent<BossProjectile>();

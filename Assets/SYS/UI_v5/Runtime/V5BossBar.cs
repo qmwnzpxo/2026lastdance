@@ -173,7 +173,7 @@ namespace Unmachine.UIv5
 
         public void Tick(V5BossSample b, float dt)
         {
-            if (!b.present) { _vis = Mathf.MoveTowards(_vis, 0f, dt * 4f); _group.alpha = _vis; if (_vis <= 0f) _shown = false; return; }
+            if (!b.present) { _vis = Mathf.MoveTowards(_vis, 0f, dt * 4f); _group.alpha = Mathf.Min(_group.alpha, _vis); if (_vis <= 0f) _shown = false; return; }
 
             if (!_shown && b.engaged && !b.dead) { _shown = true; _introT = 0f; _hp = b.hp; _ghostV = b.hp; }
             if (!_shown) { _group.alpha = 0f; return; }

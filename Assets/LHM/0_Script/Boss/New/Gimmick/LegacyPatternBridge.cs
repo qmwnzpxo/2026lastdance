@@ -86,6 +86,7 @@ namespace UnMachine.Boss
             ct.ThrowIfCancellationRequested();
             LastOutcome = ComboStepOutcome.Completed;
 
+            LockFacingToPlayer(boss);
             var handle = new RunHandle();
             _patterns.StartCoroutine(RunLegacy(boss, handle)); // guard-allow: 레거시 래핑
             float elapsed = 0f;
@@ -111,8 +112,24 @@ namespace UnMachine.Boss
                 }
             }
 
+            boss.UnlockFacing(); // 취소는 StopLegacy(ForceStopAllPatterns)가 즉시 푼다
             LastOutcome = ReadOutcome();
             return PatternResult.Default;
+        }
+
+        /// <summary>
+        /// 공격 시작 순간의 플레이어 쪽으로 방향을 고정한다 → 등 뒤로 돌아가면 피할 수 있다 (BUG-038).
+        /// 돌진은 준비 0.3초 뒤 스스로 방향을 정해 잠그므로 제외. 콤보는 단계마다 다시 고정한다.
+        /// </summary>
+        private void LockFacingToPlayer(BossController boss)
+        {
+            Transform player = boss.GetPlayer();
+            if (_pattern == AttackPattern.Charge || player == null)
+            {
+                return;
+            }
+
+            boss.LockFacing(player.position.x - boss.transform.position.x);
         }
 
         /// <summary>돌진 결과 → 콤보 단계 결과. 명중이 벽보다 우선 (boss.md 8장 C1 예외 순서).</summary>

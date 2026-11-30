@@ -5,6 +5,31 @@
 
 ---
 
+## 🐞 11/30 플레이테스트 보스 버그 8건 (현민 요청 2026-11-30, 기준 커밋 `dff3fa7`) — ✅ 자동 테스트 통과, 🎮 현민 손 확인 대기
+
+| ID | 원인 | 처리 |
+|---|---|---|
+| 032·031 | 빨강 칩이 P1 점프 **공중 높이(y 15)** 를 저장 → 기록 중 착지 → 되감으면 공중에 복원, 다시 시작한 P1 이 그 높이를 바닥으로 삼음 (중력 0). 031(스프라이트 사라짐)은 화면 밖에 있는 것으로 추정 (애니 클립에 빈 스프라이트 없음) | P1 점프 중이면 **도약한 바닥 위치**를 저장 (콤보 안의 P1 포함) |
+| 033 | 컷씬은 Player 배율만 0 → 점프는 속도를 직접 넣어 그대로 나감 | 컷씬 동안 PlayerMove·Dash·Combat 컴포넌트 끔 (끝·건너뛰기·취소 시 복귀) |
+| 035 | 사망 2초 뒤 보스 비활성화 → `V5BossBar` 가 0 이던 알파를 1 로 되돌린 뒤 페이드 | 알파가 다시 올라가지 않게 1줄 (**SYS 파일 수정, 현민 승인**) |
+| 037 | `PlayerState` 가 0.85초 뒤 부활, 보스 HP 유지 | 사망 → 0.75초 페이드 → 보스 씬 재시작, HP·스태미나·게이지 회복 (현민 결정). 칩은 SectionSave 가 복원. 끄기: `BossController.Restart On Player Death` |
+| 038 | 돌진 외 공격 중 매 프레임 플레이어를 봄, 기관총은 등 뒤로도 조준 | 공격 시작 때 방향 고정 (돌진 제외, 콤보는 단계마다) + 등 뒤면 앞쪽으로 사격 (현민 결정, 제보자 의도는 미확인). 곡사·드론 조준은 그대로 |
+| **034** | CSH `PlayerCombat.ExecuteAttackBox`·`PlayerDash.OnDashHitEnemy`·`GreenDash` 가 **피해가 거부돼도** `AddDashGauge` 호출 | **CSH 전달, 미수정.** 제안: 피해를 받는 상태인지 알려주는 인터페이스를 두고 통과했을 때만 충전 |
+| **036** | 초록 칩이 맞은 단계마다 비용 20 전액 환급 → 3단 = -20 +60, 안 죽는 보스에게 무한. 핑크 `StopDash` 의 `dashBuffered` 재대시는 게이지를 쓰지 않음. 에디터는 `dashCost = 1` 이라 빌드에서 확인할 것 | **CSH 전달, 미수정.** 제안: 콤보당 1회만 환급 |
+
+- **변경 파일:** `BossController.cs`, `BossAttackPatterns.cs`, `Gimmick/BossFlowDriver.cs`, `Gimmick/BossIntroCutscene.cs`, `Gimmick/LegacyPatternBridge.cs`, `Gimmick/Pattern/JumpSlamPattern.cs`, `Gimmick/BossBattleRestart.cs`(새), `Assets/SYS/UI_v5/Runtime/V5BossBar.cs`
+- **에디터 작업:** 없음. 테스트 씬 빌더 변경 없음 (추가 컴포넌트 없음). ※ 037 은 Build Settings 에 있는 `Chapter_1_Boss` 에서만 동작 (테스트 씬은 경고 후 기존 부활)
+- **정적 점검:** 런타임 코드 임시 프로젝트 컴파일 오류 0 (현재 csproj 는 없는 파일 5개를 참조해 그대로는 빌드 안 됨 → Unity 에서 다시 생성).
+- **자동 테스트 (Claude batchmode, 현민 지시 "테스트 해봐", 스크래치 격리 복사본·세이브 분리 → 원본 프로젝트 미실행):** 기존 자동 순회 실패 0 (43초) / 버그 전용 테스트 **수정 후 실패 0, 같은 테스트를 수정 전 코드로 돌리면 실패 15** (032 는 고정·낙하 단계와 C2 에서 y 15 에 갇힘 재현, 038 총알 469/469 뒤로, 035 알파 0.99 재등장). 031: 수정 전에도 스프라이트는 켜져 있음 → 화면 밖이라 안 보인 것이라는 추정과 일치 (제보 영상으로 확인은 못 함). 키·마우스 입력은 흉내 내지 못함 → 033 은 컴포넌트 꺼짐만, 프로모션은 코드 호출로 확인.
+- **기획서 차이:** boss.md P5 "3발 연사(플레이어 조준)" → 앞쪽은 그대로 조준, 등 뒤일 때만 앞쪽으로 쏨 (038 현민 결정, boss.md 갱신 여부 판단 필요)
+- **확인할 것 (Chapter_1_Boss):**
+  1. 보스 테스트 창에서 P1 강제 → 도약·화면 밖·낙하 각각에서 프로모션 → 재생 후 보스가 바닥에서 예고부터, 이후 P1 착지 y 정상. 2P 콤보 안의 P1 도 1회
+  2. 등장 컷씬 중 Space·좌우·좌클릭·우클릭 → 반응 없음, 끝나면 정상 조작. 공중에서 시작·Esc 건너뛰기도
+  3. 일부러 사망 → 검은 화면 → 컷씬부터, 보스 HP 100%·1P, 플레이어 HP 가득·칩 유지. 처치 → 폭발 때 체력바 재등장 없음. 짓밟기·기관총 시작 뒤 등 뒤로 → 돌아보지 않고 맞지 않음
+- **커밋 제안:** `[fix] 11/30 보스 버그: 프로모션 천장 구속, 인트로 점프, 체력바 깜빡임, 사망 재시작, 공격 방향 고정` — 위 8파일 + `BossBattleRestart.cs.meta`(Unity 생성) + `HANDOFF.md`
+
+---
+
 ## 🛠 `열린 씬 보스에 v2 연결` = T36 + T67 + T54 방 값 한 번에 (현민 요청 2026-11-27, 기준 커밋 `90f8db9`) — 🎮 현민 확인 대기
 - **변경 파일:** `Editor/BossSceneSetupTool.cs` (v2 연결에 그로기 바 생성·씬 전용 JumpSlamConfig 생성/방 측정 추가, `CreateGroggyBarCore` 분리, 검사 보고에 Jump Slam 방 값), `Editor/BossTestSceneBuilder.cs` (`ResolveOrCreateConfig` 가 기본 경로 에셋 우선)
 - **🐞 현민 테스트 (13:55, Chapter_1_Boss) 자동 순회 7단계 전부 타임아웃 → 원인: 씬에 `GameClockDriver` 없음** (Test_Boss 에만 있음). v2 흐름은 `GameClock.World` dt 로 돌아서 dt = 0 → 루프 시작 후 첫 Telegraph 에서 정지, Groggy 진입 후 안 끝남 (Editor.log: 패턴 로그 0, `[Boss] 피해 … (Telegraph)` 만 반복). **수정:** v2 연결이 씬에 없으면 루트 `GameClock`(+GameClockDriver) 추가, 연결 상태 검사에 `GameClockDriver` ✓/✗ 추가. (CustomTimeManager·HitstopManager 는 씬에 있음)
@@ -83,13 +108,16 @@
 
 ## ★ [현민(LHM) 작업 · 외부 스크립트] 표시 목록 (2026-11-30, 현민 요청)
 > 다른 팀원(CSH·SYS·LJS)·공용(Scripts)·외부 에셋(Hovl) 스크립트를 쓰거나, 공용 파일을 바꾼 곳. 코드에는 같은 태그 주석이 있다 → `grep -rn "현민(LHM) 작업 · 외부 스크립트" Assets/LHM`.
-> **다른 팀원의 .cs 파일은 하나도 수정하지 않았다.** (호출·참조·런타임 값 변경만)
+> 다른 팀원의 .cs 수정은 **SYS `V5BossBar.cs` 1줄뿐** (BUG-035, 현민 승인). 나머지는 호출·참조·런타임 값 변경만.
 
 | 대상 (소유) | 현민 코드 위치 | 하는 일 |
 |---|---|---|
 | `CameraFollow` (CSH) | `Gimmick/Pattern/JumpSlamPattern.cs`, `BossAttackPatterns.cs`(레거시), `Editor/BossTestSceneBuilder.cs` | `ShakeCamera` 호출 / 테스트 씬에 붙이기 |
 | `HitstopManager` (CSH) | `Gimmick/GameClockDriver.cs`, `Editor/BossTestSceneBuilder.cs` | `TriggerHitstop` 위임 / 테스트 씬 배치 |
 | `PlayerState` (CSH) | `Editor/BossBatchPlayTest.cs` | **자동 테스트 중에만** currentHP 최대 유지·위치 이동 (런타임 값) |
+| `PlayerMove`·`PlayerDash`·`PlayerCombat` (CSH) | `Gimmick/BossIntroCutscene.cs` | 컷씬 동안 컴포넌트 끄기, `CancelAllDashes` 호출 |
+| `PlayerState` (CSH) | `BossController.cs`, `Gimmick/BossBattleRestart.cs` | 사망 여부 읽기, 재시작 시 HP·스태미나·게이지 회복 |
+| `V5BossBar` (SYS) | `V5BossBar.cs` **1줄 수정** | 사망 뒤 알파가 다시 올라가지 않게 |
 | `CustomTimeManager` (Scripts 공용) | `Gimmick/GameClockDriver.cs`, `Editor/BossTestSceneBuilder.cs` | 적 배율 읽기 / 테스트 씬 배치 |
 | `AudioManager` (LJS) | `Editor/BossTestSceneBuilder.cs` | 테스트 씬 배치 |
 | `UnifiedHealthBarVisual`·`BossHealthBarBridge` (SYS) | `Gimmick/BossGroggyBar.cs`, `Editor/BossSceneSetupTool.cs`, `Editor/BossBatchCheck.cs`, `Editor/BossTestSceneBuilder.cs` | 그로기 바로 재사용(SetFill) / 씬의 체력바·테두리 **복제**(원본 그대로) / 검사 |
