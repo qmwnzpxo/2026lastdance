@@ -53,6 +53,15 @@ public class CameraFollow : MonoBehaviour
     [SerializeField] private float dashDampingRecover = 0.2f;
     private CancellationTokenSource _dashDampingCts;
 
+    [Header("달리기 댐핑")]
+    [Tooltip("달리기 중 게임플레이 카메라 댐핑 배율 (낮을수록 빨리 따라옴, 1 = 변화 없음)")]
+    [SerializeField, Range(0f, 1f)] private float runDampingScale = 0.4f;
+    [Tooltip("달리기 시작/종료 시 댐핑이 목표 배율까지 바뀌는 시간 (초)")]
+    [SerializeField] private float runDampingBlendTime = 0.3f;
+    private PlayerState _playerState;
+    private float _dashDampingScale = 1f; // 대시가 SetCameraDumping으로 지정한 배율
+    private float _runDampingScale = 1f;  // 달리기 상태에 따라 부드럽게 변하는 배율
+
     public static bool ZoomRequest { get; set; } = false;
 
 
@@ -66,6 +75,7 @@ public class CameraFollow : MonoBehaviour
 
         cmZoom.Follow = target;
         cmGamePlay.Follow = target;
+        _playerState = target.GetComponent<PlayerState>();
 
         cmBrain = mainCamera.GetComponent<CinemachineBrain>();
         _pixelPerfect = mainCamera.GetComponent<PixelPerfectCamera>();
@@ -113,6 +123,7 @@ public class CameraFollow : MonoBehaviour
     if (Input.GetKeyDown(KeyCode.R)&&!isZooming)
             ZoomCamera(fromOrtho, toOrtho, duration);
 #endif
+        UpdateRunDamping();
   }
     #endregion
 
@@ -232,7 +243,31 @@ public class CameraFollow : MonoBehaviour
     /// </summary>
     public void SetCameraDumping(float scale)
     {
+        _dashDampingScale = scale;
+        ApplyGameplayDamping();
+    }
+
+    /// <summary>
+    /// 달리기 중이면 runDampingScale, 아니면 1을 향해 runDampingBlendTime 동안 부드럽게 이동.
+    /// 대시 배율과는 독립적으로 관리하고, 적용은 둘 중 낮은(더 빨리 따라오는) 값으로 한다.
+    /// </summary>
+    private void UpdateRunDamping()
+    {
+        bool running = _playerState != null && _playerState.isPowerRun;
+        float targetScale = running ? runDampingScale : 1f;
+        if (Mathf.Approximately(_runDampingScale, targetScale)) return;
+
+        float speed = runDampingBlendTime > 0f
+            ? (1f - runDampingScale) / runDampingBlendTime
+            : float.MaxValue;
+        _runDampingScale = Mathf.MoveTowards(_runDampingScale, targetScale, speed * Time.deltaTime);
+        ApplyGameplayDamping();
+    }
+
+    private void ApplyGameplayDamping()
+    {
         if (_gameplayFollow == null) return;
+        float scale = Mathf.Min(_dashDampingScale, _runDampingScale);
         _gameplayFollow.TrackerSettings.PositionDamping = new Vector3(
             _gameplayBaseDamping.x * scale, _gameplayBaseDamping.y * scale, _gameplayBaseDamping.z);
     }

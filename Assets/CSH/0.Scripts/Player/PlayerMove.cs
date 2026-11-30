@@ -53,7 +53,6 @@ public class PlayerMove : MonoBehaviour
     [SerializeField] private float wallCheckLowOffset = -0.35f;
     [Tooltip("이 값보다 벽 법선 x 성분이 커야 벽으로 인정 (경사면 오인 방지)")]
     [SerializeField, Range(0f, 1f)] private float wallNormalMinX = 0.7f;
-    [SerializeField] private float wallSlideSpeed = 2.5f;
     [SerializeField] private float wallSlideSpeedUp = -15f;
     [SerializeField] private float wallSlideSpeedDown = 10f;
     [SerializeField] private float wallJumpForceX = 6f;
@@ -113,7 +112,6 @@ public class PlayerMove : MonoBehaviour
 
     private float wallJumpTime = 0.1f;
     private float wallJumpCounter = 0f;
-    private int wallJumpDirection;
     private CancellationTokenSource wallJumpCts;
 
     private Vector3 normalSpriteScale;
@@ -122,13 +120,10 @@ public class PlayerMove : MonoBehaviour
     private PlayerState state;
     private PlayerDash playerDash;
     private PlayerAnimation ani;
-    private TimeScaleReceiver timeScaleReceiver;
 
     // ── PlayerDash에서 필요한 공개 접근자 ───
     public Rigidbody2D Rb => rb;
     public LayerMask GroundLayer => walkableLayer;
-    public Transform GroundCheck => groundCheck;
-    //public Vector2 GroundCheckSize => new Vector2(colMax.x - colMin.x, 0.1f);
     public SpriteRenderer SpriteRenderer => spriteRenderer;
     public Transform SpriteTransform => spriteTransform;
     /// <summary>벽 끝 자동 등반 중 (이 동안 플레이어 입력 무시)</summary>
@@ -157,12 +152,8 @@ public class PlayerMove : MonoBehaviour
         state = GetComponent<PlayerState>();
         ani = GetComponent<PlayerAnimation>();
         playerDash = GetComponent<PlayerDash>();
-        if (state == null)
-        {
-            state = GetComponent<PlayerState>();
-        }
 
-        timeScaleReceiver = GetComponent<TimeScaleReceiver>();
+        var timeScaleReceiver = GetComponent<TimeScaleReceiver>();
         timeScaleReceiver._animator = ani.ani;
         timeScaleReceiver._rb = rb;
 
@@ -181,11 +172,6 @@ public class PlayerMove : MonoBehaviour
         state.OnDashStopped += OnDashStopped;
     }
 
-    private void Start()
-    {
-        //ApplyColliderBlend();
-    }
-
     private void Update()
     {
         if (UpdateDialogueState()) return;
@@ -196,7 +182,6 @@ public class PlayerMove : MonoBehaviour
         CheckGround();
         CheckCeiling();
         CheckWall();
-        //UpdateBlend();
 
         // 빨강 칩 재생 중: 기록 경로만 따라가고 플레이어 행동(이동·점프·벽붙기·등반) 입력은 받지 않음
         // (지형 감지는 위에서 계속 갱신 → 착지 애니메이션 등은 유지)
@@ -229,7 +214,18 @@ public class PlayerMove : MonoBehaviour
         UpdateCoyoteTime();
         HandleJump();
         HandleClimbEdge();
+
+        // 천장→벽, 대시→벽처럼 Update에서 상태가 바뀐 프레임에도 자세를 바로 맞춤
+        // (FixedUpdate까지 기다리면 이전 자세가 한두 프레임 보여 튐)
+        if (!state.isDashing && !isClimbing)
+        {
+            if (state.isWallSliding && !state.isWallJumping)
+                UpdateWallSlideFacing(WallVerticalDir());
+            RotateSprite();
+        }
+#if UNITY_EDITOR
         HandleGetDamage();
+#endif
     }
 
     void FixedUpdate()
@@ -265,9 +261,9 @@ public class PlayerMove : MonoBehaviour
             return;
         }
 
-        RotateSprite();
         ApplyMovement();
         ApplyWallSlide();
+        RotateSprite(); // ApplyWallSlide가 갱신한 바라보는 방향을 같은 프레임에 반영
         ApplyAnimation();
     }
 
@@ -412,43 +408,40 @@ public class PlayerMove : MonoBehaviour
         // 벽 점프 직후엔 벽 점프 속도를 유지 (벽 오르기 속도로 덮어쓰면 그대로 하늘로 솟구침)
         if (state.isWallJumping) return;
 
+        int dir = WallVerticalDir();
+        UpdateWallSlideFacing(dir);
+
+        float targetSlideSpeed = dir > 0 ? -wallSlideSpeedUp
+                               : dir < 0 ? -wallSlideSpeedDown
+                               : 0f;
+        targetSlideSpeed *= state.isPowerRun ? RunSpeed : 1f;
+
+        rb.linearVelocity = new Vector2(rb.linearVelocity.x, targetSlideSpeed * (state.isPowerRun?1f:runSpeed));
+    }
+
+    // 벽타기 중 상하 입력 방향 (1 = 상승, -1 = 하강, 0 = 정지). 벽 방향별 A/D 반전 설정 반영
+    int WallVerticalDir()
+    {
         bool pressingTowardWall   = (state.isTouchingLWall && moveInput < -0.1f)
                                   ||(state.isTouchingRWall && moveInput >  0.1f);
         bool pressingAwayFromWall = (state.isTouchingLWall && moveInput >  0.1f)
                                   ||(state.isTouchingRWall && moveInput < -0.1f);
 
-        // 붙은 벽 방향별 설정에 따라 A/D의 상승·하강을 뒤바꿈
         bool invert = state.isTouchingLWall ? invertLeftWallAD : invertRightWallAD;
         if (_ceilingWallInvert)
             invert = !invert;
         bool pressingUp   = invert ? pressingAwayFromWall : pressingTowardWall;
         bool pressingDown = invert ? pressingTowardWall   : pressingAwayFromWall;
 
-        float targetSlideSpeed;
+        if (verticalInput > 0 || pressingUp) return 1;
+        if (verticalInput < 0 || pressingDown) return -1;
+        return 0;
+    }
 
-        if (verticalInput > 0 || pressingUp)
-        {
-            targetSlideSpeed = -wallSlideSpeedUp * (state.isPowerRun ? RunSpeed : 1f);
-            isWallSlideDown = state.isTouchingRWall;
-        }
-        else if (verticalInput < 0 || pressingDown)
-        {
-            targetSlideSpeed = -wallSlideSpeedDown * (state.isPowerRun ? RunSpeed : 1f);
-            isWallSlideDown = !state.isTouchingRWall;
-        }
-        else
-        {
-            targetSlideSpeed = 0f;
-            isWallSlideDown = state.isTouchingRWall;
-        }
-        /*
-        float limitVelocity = rb.linearVelocityY;
-        limitVelocity = Mathf.Clamp(limitVelocity,wallSlideSpeedUp,wallSlideSpeedDown);
-        float smoothedY = Mathf.Lerp(limitVelocity
-            , targetSlideSpeed, CustomTime.ScaledFixedDeltaTime(state.category) * 10f);
-        rb.linearVelocity = new Vector2(rb.linearVelocity.x, smoothedY);*/
-
-        rb.linearVelocity = new Vector2(rb.linearVelocity.x, targetSlideSpeed * (state.isPowerRun?1f:runSpeed));
+    // 벽타기 중 스프라이트가 바라볼 방향 (하강 중이면 아래, 그 외엔 위)
+    void UpdateWallSlideFacing(int dir)
+    {
+        isWallSlideDown = dir < 0 ? !state.isTouchingRWall : state.isTouchingRWall;
     }
 
 
@@ -719,7 +712,7 @@ public class PlayerMove : MonoBehaviour
         }
         else if (state.isWallSliding && wallJumpCounter <= 0f)
         {
-            wallJumpDirection = state.isTouchingLWall ? 1 : -1;
+            int wallJumpDirection = state.isTouchingLWall ? 1 : -1;
             rb.linearVelocity = new Vector2(
                 wallJumpDirection * wallJumpForceX, wallJumpForceY);
             state.isWallJumping = true;
@@ -766,7 +759,6 @@ public class PlayerMove : MonoBehaviour
     {
         state.isOnCeiling = false;
         RestoreGravity();
-        //spriteTransform.localScale = spriteScale;
         FlipYSprite(state.isOnCeiling);
     }
 
@@ -789,9 +781,6 @@ public class PlayerMove : MonoBehaviour
     void FlipYSprite(bool flipY)
     {
         if (spriteRenderer == null) return;
-
-        //spriteRenderer.transform.localScale = flipY ? ceilingSpriteScale : spriteScale;
-        //spriteRenderer.flipY = flipY;
         spriteTransform.localScale = flipY ? flipSpriteScale : normalSpriteScale;
     }
 
@@ -799,19 +788,22 @@ public class PlayerMove : MonoBehaviour
     void RotateSprite()
     {
         if (spriteRenderer == null) return;
-        //if (state.isOnCeiling) return;
 
         // 천장 상태에서는 localScale.y가 음수(FlipYSprite)라 회전 방향이 뒤집혀 보이므로 각도 부호를 반전
         float rotSign = state.isOnCeiling ? -1f : 1f;
 
         // 벽에 실제로 붙어 있을 때(또는 기존처럼 천장 상태일 때)만 벽 방향 회전
-        bool canRotateToWall = state.isWallSliding || state.isOnCeiling;
+        // 땅에 서 있을 때는 벽에 붙어 있어도 회전하지 않음
+        bool canRotateToWall = (state.isWallSliding && !state.isGrounded) || state.isOnCeiling;
 
         if (!canRotateToWall)
         {
             spriteTransform.rotation = Quaternion.Euler(0, 0, 0);
             if (!state.isOnCeiling)
                 spriteRenderer.flipY = false;
+            // 땅에서 벽에 붙은 상태: FlipXSprite가 벽타기 중엔 막히므로 여기서 벽 쪽을 바라보게 함
+            if (state.isWallSliding)
+                spriteRenderer.flipX = state.isTouchingRWall;
         }
         else if (state.isTouchingLWall && (!state.isGrounded || !state.isOnCeiling))
         {
@@ -864,7 +856,7 @@ public class PlayerMove : MonoBehaviour
                 ani.Power_Run_off();
             }
         }
-        else if ((verticalInput != 0f||moveInput != 0f) && state.isWallSliding)
+        else if (verticalInput != 0f || moveInput != 0f)
         {
             ani.Run_on();
         }
@@ -873,8 +865,6 @@ public class PlayerMove : MonoBehaviour
             ani.Run_off();
             ani.Power_Run_off();
         }
-
-
 
         if (state.isAttacking)
         {
@@ -904,11 +894,14 @@ public class PlayerMove : MonoBehaviour
             : state.defaultGravityScale;
     }
 
-    public void HandleGetDamage()
+#if UNITY_EDITOR
+    // 디버그: P 키로 데미지 (에디터 전용)
+    void HandleGetDamage()
     {
         if (Input.GetKeyDown(KeyCode.P))
             state.TakeDamage(0f);
     }
+#endif
     // 벽(±90° 회전)·천장(상하 반전) 자세를 기본 자세로 되돌린다.
     // 대시 중엔 FixedUpdate가 RotateSprite를 건너뛰므로, 대시 시작 시 직접 호출해야 함
     public void ResetSpritePose()
@@ -961,25 +954,12 @@ public class PlayerMove : MonoBehaviour
                 wallCheck.position + Vector3.up * _climbEdgeCheckDist,
                 Vector2.left * wallCheckDistance);
         }
-
-        // 현재 몸체(팔각형) 바운드 — 런타임에만 colMin/colMax 갱신됨
-        /*Gizmos.color = Color.yellow;
-        Vector2 pos = transform.position;
-        Vector2 center = pos + (colMin + colMax) * 0.5f;
-        Vector2 size = colMax - colMin;
-        Gizmos.DrawWireCube(center, size);*/
     }
 
     #endregion
 
     // ────────────────────────────────────────
     #region Lifecycle
-
-    public void CancelAllTask()
-    {
-        wallJumpCts?.Cancel();
-        wallJumpCts?.Dispose();
-    }
 
     void OnDestroy()
     {

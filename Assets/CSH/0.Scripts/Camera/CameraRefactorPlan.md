@@ -66,6 +66,9 @@ CameraFollow.cs 가 하는 일
      0.1초 유지 -> 0.2초 동안 1로 부드럽게 복구 (인스펙터 dashDampingHold / dashDampingRecover).
      다른 칩 대시가 시작돼도 이 복구는 취소하지 않음 (의도적으로 제외).
      연속 핑크 대시는 복구를 처음부터 다시 시작.
+     (2026-11-30 추가) 달리기 중에도 댐핑을 낮춤: PlayerState.isPowerRun 이면 runDampingScale(기본 0.4)로,
+     아니면 1로 runDampingBlendTime(기본 0.3초) 동안 부드럽게 이동 (CameraFollow.UpdateRunDamping).
+     대시 배율과 달리기 배율은 따로 저장하고, 실제 적용은 둘 중 낮은 값 (ApplyGameplayDamping).
 
   5) 카메라 흔들림 (Randeur02 님이 추가, 보스 패턴에서 사용)
      두 카메라의 FollowOffset 을 매 프레임 랜덤으로 흔들고 되돌림.
