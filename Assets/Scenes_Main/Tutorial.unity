@@ -513,6 +513,8 @@ MonoBehaviour:
   target: {fileID: 389732961}
   dashDampingHold: 0.1
   dashDampingRecover: 0.2
+  runDampingScale: 0.4
+  runDampingBlendTime: 0.3
 --- !u!1 &45378346
 GameObject:
   m_ObjectHideFlags: 0
@@ -7431,7 +7433,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 9.93, y: 33.96}
+  m_Size: {x: 9.93, y: 109.74}
   m_EdgeRadius: 0
 --- !u!212 &992357760
 SpriteRenderer:
@@ -19438,7 +19440,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 5.41, y: 56.85}
+  m_Size: {x: 5.41, y: 108.9}
   m_EdgeRadius: 0
 --- !u!212 &1805699738
 SpriteRenderer:
