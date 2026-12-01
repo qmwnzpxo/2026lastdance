@@ -15,7 +15,7 @@ MonoBehaviour:
   backgroundSprite: {fileID: 21300000, guid: f52dbec2b1338ea479a11e6d2735e315, type: 3}
   sectionSpacing: 70
   headerSpacing: 30
-  nameListSpacing: 50
+  nameListSpacing: 14
   credits:
   - headerTitle: Team
     headerTitleKey: 4 Leader
