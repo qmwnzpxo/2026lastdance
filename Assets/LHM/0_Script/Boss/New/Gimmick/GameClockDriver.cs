@@ -83,7 +83,9 @@ namespace UnMachine.Boss
             SyncScales();
             // unscaled 기준: UI 채널은 일시정지(Time.timeScale = 0) 중에도 진행 (ARCHITECTURE 3-1).
             // 히트스톱 타이머도 실제 시간 → HitstopManager(ignoreTimeScale)와 같은 기준.
-            GameClock.Tick(Time.unscaledDeltaTime);
+            // 상한: unscaledDeltaTime 은 씬 로딩·프레임 정지 시간을 그대로 담아 예고가 한 프레임에 끝날 수 있다
+            // → Time.deltaTime 과 같은 상한 (재시작 직후 무예고 공격 방지).
+            GameClock.Tick(Mathf.Min(Time.unscaledDeltaTime, Time.maximumDeltaTime));
 
 #if UNITY_EDITOR
             HandleDebugInput();

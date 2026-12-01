@@ -12,7 +12,7 @@ namespace UnMachine.Boss
     /// 1주 축소 계획(2026-11-26)으로 P2~P6 은 이 다리를 계속 쓴다 (T68 레거시 제거 철회).
     /// </summary>
     /// <remarks>
-    /// 레거시 패턴은 내부에서 Time·WaitForSeconds 를 쓰므로 GameClock 히트스톱·슬로우를 따르지 않는다.
+    /// 레거시 패턴은 BossTime(적 배율)으로 흐른다 → 칩 슬로우·히트스톱을 일반 적과 같이 따른다.
     /// </remarks>
     public sealed class LegacyPatternBridge : IBossPattern, IComboStepOutcomeSource
     {
@@ -26,7 +26,7 @@ namespace UnMachine.Boss
         /// <param name="patterns">레거시 패턴 실행기. 코루틴도 여기서 돌린다 (ForceStopAllPatterns 로 함께 멈추게).</param>
         /// <param name="pattern">실행할 레거시 패턴.</param>
         /// <param name="timing">예고·반격 틈.</param>
-        /// <param name="timeoutSeconds">이 시간(레거시와 같은 Time.deltaTime 기준) 안에 끝나지 않으면 강제 종료한다. 0보다 커야 한다.</param>
+        /// <param name="timeoutSeconds">이 시간(레거시와 같은 BossTime 기준) 안에 끝나지 않으면 강제 종료한다. 0보다 커야 한다.</param>
         /// <param name="chargeBrakeAfterPass">(C1 첫 단계) 돌진이 플레이어를 지나친 뒤 Brake 정지 (T57).</param>
         /// <param name="howitzerDetachFall">(C4 첫 단계) 곡사 발사가 끝나면 종료, 낙하는 따로 진행 (T57).</param>
         public LegacyPatternBridge(
@@ -98,9 +98,9 @@ namespace UnMachine.Boss
                 while (!handle.IsDone)
                 {
                     await UniTask.Yield(PlayerLoopTiming.Update, ct);
-                    // 레거시 패턴은 WaitForSeconds(Time.deltaTime, maximumDeltaTime 상한)로 흐른다 → 같은 시계로 잰다.
+                    // 레거시 패턴은 BossTime(Time.deltaTime × 적 배율, maximumDeltaTime 상한)으로 흐른다 → 같은 시계로 잰다.
                     // World 채널(unscaledDeltaTime, 상한 없음)로 재면 에디터 프레임 정지 때 정상 패턴도 타임아웃된다.
-                    elapsed += Time.deltaTime; // guard-allow: 레거시 패턴과 같은 시계
+                    elapsed += BossTime.DeltaTime; // 레거시 패턴과 같은 시계 (칩 슬로우 중 타임아웃 방지)
 
                     if (elapsed > _timeoutSeconds)
                     {

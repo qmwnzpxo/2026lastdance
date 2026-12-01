@@ -282,6 +282,18 @@ public class BossAttackPatterns : MonoBehaviour
     private bool _chargeBrakeAfterPass;
     private bool _howitzerDetachFall;
 
+    // 진행 중인 곡사의 포탄·경고 마커 (패턴이 끊길 때 회수). C4 로 분리된 낙하는 여기서 빼서 계속 진행시킨다
+    private readonly List<GameObject> _howitzerShells = new List<GameObject>();
+    private readonly List<GameObject> _howitzerMarkers = new List<GameObject>();
+
+    // 곡사 착탄 위치 (방 범위·플레이어 발밑)
+    private const float HowitzerFloorRayDistance = 40f;
+    private float _roomMinX = float.NegativeInfinity;
+    private float _roomMaxX = float.PositiveInfinity;
+    private PlayerState _playerState;
+    private Collider2D _playerCollider;
+    private readonly RaycastHit2D[] _floorRayHits = new RaycastHit2D[1];
+
     private AttackPattern lastExecutedPattern = AttackPattern.Wait3Sec; // 보조용 값으로 초기화
     private int consecutivePatternCount = 0;
 
@@ -309,6 +321,9 @@ public class BossAttackPatterns : MonoBehaviour
 
     // ── 돌진 벽 충돌 감지 플래그 (OnTriggerEnter2D → Charge 코루틴 통신용) ──
     private bool _chargeHitWall = false;
+
+    // 돌진 루프 소리 재생 중 (강제 중단 때 끄기용)
+    private bool _isChargeSoundPlaying = false;
 
     // ── Howitzer 포격 자세 유지 플래그 (TriggerStopHowitzer() 호출 시 해제) ──
     private bool _howitzerStopped = false;
@@ -362,6 +377,7 @@ public class BossAttackPatterns : MonoBehaviour
             ResetTriggerIfExists("stopHowitzer"); // Boss.controller 엔 대문자 StopHowitzer 만 있음
             animator.ResetTrigger("StopHowitzer");
             ResetTriggerIfExists("AttackStart");
+            ResetTriggerIfExists("ChargeStun"); // 그로기 뒤에 스턴 애니가 덮지 않게
         }
 
         // 물리 속도 강제 정지 (Charge 도중 중단 시 관성 남음 방지)
@@ -373,10 +389,54 @@ public class BossAttackPatterns : MonoBehaviour
         HideChargeWarning();
         StopChargeDust();
         _chargeFx?.End();
+        StopChargeSound();
+        ReleaseInterruptedHowitzer();
 
         // Facing 잠금 해제 (Charge 도중 중단 시 _facingLocked 고착 방지)
         if (bossController != null)
             bossController.UnlockFacing();
+    }
+
+    /// <summary>
+    /// 끊긴 곡사의 포탄·경고 마커를 회수한다 (그로기 등). 코루틴이 멈추면 마커를 치울 곳이 없어 화면에 남는다.
+    /// 이미 터져 반환된 포탄은 풀 반환 쪽에서 걸러진다.
+    /// </summary>
+    private void ReleaseInterruptedHowitzer()
+    {
+        if (bossController != null)
+        {
+            for (int i = 0; i < _howitzerShells.Count; i++)
+                bossController.ReturnCannonballToPool(_howitzerShells[i]);
+
+            for (int i = 0; i < _howitzerMarkers.Count; i++)
+                bossController.ReturnWarningMarkerToPool(_howitzerMarkers[i]);
+        }
+
+        ClearHowitzerTracking();
+    }
+
+    private void ClearHowitzerTracking()
+    {
+        _howitzerShells.Clear();
+        _howitzerMarkers.Clear();
+    }
+
+    /// <summary>
+    /// 돌진 루프 소리를 끈다 (정상 종료·강제 중단 공용, 중복 호출 안전).
+    /// 부스터와 AudioSource·클립이 같을 수 있어 클립 비교가 아니라 플래그로 판단한다 (부스터 소리를 끄지 않게).
+    /// </summary>
+    private void StopChargeSound()
+    {
+        if (!_isChargeSoundPlaying)
+            return;
+
+        _isChargeSoundPlaying = false;
+        if (audioSource == null)
+            return;
+
+        audioSource.Stop();
+        audioSource.loop = false;
+        audioSource.clip = null;
     }
 
 
@@ -596,7 +656,7 @@ public class BossAttackPatterns : MonoBehaviour
         // 클립 길이 자동 조회 (폴백: 인스펙터 stompAnticipationTime)
         float anticipationDur = GetClipLength(animator, "Boss_Stomp_Anticipation");
         if (anticipationDur <= 0f) anticipationDur = stompAnticipationTime;
-        yield return new WaitForSeconds(anticipationDur);
+        yield return UnMachine.Boss.BossTime.Wait(anticipationDur);
 
         // 수직 내리찍기 공격
         if (animator != null)
@@ -607,7 +667,7 @@ public class BossAttackPatterns : MonoBehaviour
         // 클립 길이 자동 조회 (폴백: 인스펙터 잔여 시간)
         float attackDur = GetClipLength(animator, "Boss_Stomp_Attack");
         if (attackDur <= 0f) attackDur = Mathf.Max(0f, stompCastTime - stompAnticipationTime);
-        yield return new WaitForSeconds(attackDur);
+        yield return UnMachine.Boss.BossTime.Wait(attackDur);
 
         // 폴백: Animation Event(OnStompImpact)가 발동하지 않은 경우 직접 호출
         if (!_stompImpactCalled)
@@ -629,11 +689,11 @@ public class BossAttackPatterns : MonoBehaviour
         // 0.2초 간격으로 3발 발사
         for (int i = 0; i < 3; i++)
         {
-            yield return new WaitForSeconds(machinegunBurstInterval);
+            yield return UnMachine.Boss.BossTime.Wait(machinegunBurstInterval);
             FireBullet();
         }
 
-        yield return new WaitForSeconds(0.1f); // 여유 시간
+        yield return UnMachine.Boss.BossTime.Wait(0.1f); // 여유 시간
     }
 
     /// <summary>
@@ -653,11 +713,11 @@ public class BossAttackPatterns : MonoBehaviour
         while (elapsedTime < machinegunRapidDuration)
         {
             FireBullet();
-            yield return new WaitForSeconds(machinegunRapidInterval);
+            yield return UnMachine.Boss.BossTime.Wait(machinegunRapidInterval);
             elapsedTime += machinegunRapidInterval;
         }
 
-        yield return new WaitForSeconds(0.1f); // 여유 시간
+        yield return UnMachine.Boss.BossTime.Wait(0.1f); // 여유 시간
     }
 
     /// <summary>
@@ -741,6 +801,7 @@ public class BossAttackPatterns : MonoBehaviour
     {
         Debug.Log("[Boss] 곡사포 패턴 시작");
         bool detachFall = _howitzerDetachFall; // v2 C4 (T57), 시작 시점 값으로 고정
+        ClearHowitzerTracking();
         if (player == null)
         {
             Debug.LogError("[Boss] Howitzer: player 참조가 누락되었습니다. 패턴을 시작할 수 없습니다.");
@@ -759,7 +820,7 @@ public class BossAttackPatterns : MonoBehaviour
 
         for (int i = 0; i < howitzerShotCount; i++)
         {
-            yield return new WaitForSeconds(howitzerBurstInterval);
+            yield return UnMachine.Boss.BossTime.Wait(howitzerBurstInterval);
 
             // 발사 위치: 각 포탄마다 cannonballFirePoints 배열에서 랜덤 선택
             Vector3 firePosition = GetRandomFirePoint(
@@ -776,6 +837,7 @@ public class BossAttackPatterns : MonoBehaviour
             {
                 cannonball.transform.position = firePosition;
                 cannonballs.Add(cannonball);
+                _howitzerShells.Add(cannonball);
 
                 // 발사 폭발 이펙트 생성
                 if (launchExplosionEffect != null)
@@ -861,6 +923,7 @@ public class BossAttackPatterns : MonoBehaviour
                 animator.SetTrigger("StopHowitzer");
             }
 
+            ClearHowitzerTracking(); // 낙하를 넘긴다 → 이후 ForceStopAllPatterns 가 회수하지 않게
             bossController.StartDetachedHowitzerFall(HowitzerFallSequence(cannonballs, false));
             Debug.Log("[Boss] Howitzer 발사 완료 → 낙하 분리 (C4)");
             yield break;
@@ -911,11 +974,15 @@ public class BossAttackPatterns : MonoBehaviour
             }
 
             // X축 랜덤 좌표 선정 (+3 범위 증가 적용)
-            float randomX = UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(-(howitzerWarningRadius + 3f), howitzerWarningRadius + 3f);
-            
-            // Y 좌표는 발판 높이가 아닌 플레이어 높이 기준으로 강제 고정
-            float targetY = player != null ? player.position.y : basePos.y;
-            Vector3 targetPos = new Vector3(basePos.x + randomX, targetY, 0f);
+            // 방 범위를 알면 그 안에서만 고른다 (벽 밖 착탄 방지). 난수는 1회만 써서 빨강 칩 재생 순서 유지
+            float spread = howitzerWarningRadius + 3f;
+            float centerX = Mathf.Clamp(basePos.x, _roomMinX, _roomMaxX);
+            float targetX = UnMachine.Boss.BossRandom.Pattern.RangeLikeUnity(
+                Mathf.Max(centerX - spread, _roomMinX), Mathf.Min(centerX + spread, _roomMaxX));
+
+            // Y 좌표는 발판이 아닌 플레이어 높이 기준 (점프·낙하 중이면 발밑 바닥에 섰을 때의 높이)
+            float targetY = player != null ? GetHowitzerTargetY() : basePos.y;
+            Vector3 targetPos = new Vector3(targetX, targetY, 0f);
             targetPositions.Add(targetPos);
             
             // 경고 마커 활성화
@@ -924,6 +991,8 @@ public class BossAttackPatterns : MonoBehaviour
             {
                 marker.transform.position = targetPos;
                 warningMarkers.Add(marker);
+                if (setStopTrigger) // 분리된 낙하(C4)는 추적하지 않음
+                    _howitzerMarkers.Add(marker);
 
                 // 공중 폭발탄 자리 마커는 청록 (포탄 외형과 같은 색, 2026-11-30). 마커 i = 포탄 i 의 낙하 지점
                 if (i < cannonballs.Count && cannonballs[i] != null
@@ -936,7 +1005,7 @@ public class BossAttackPatterns : MonoBehaviour
         }
 
         // 경고 표시 지속 시간 대기
-        yield return new WaitForSeconds(howitzerWarningDuration);
+        yield return UnMachine.Boss.BossTime.Wait(howitzerWarningDuration);
 
         // Step 4: 포탄 낙하 (순서대로 돌진)
         Debug.Log($"[Boss] Howitzer 포탄 낙하 시작 (포탄 수: {cannonballs.Count})");
@@ -953,7 +1022,7 @@ public class BossAttackPatterns : MonoBehaviour
             }
             
             // 이전 포탄 착탄 대기
-            yield return new WaitForSeconds(0.5f);
+            yield return UnMachine.Boss.BossTime.Wait(0.5f);
         }
 
         // Step 5: 경고 마커 비활성화
@@ -966,7 +1035,9 @@ public class BossAttackPatterns : MonoBehaviour
         }
 
         // 모든 포탄 착탄 대기
-        yield return new WaitForSeconds(1f);
+        yield return UnMachine.Boss.BossTime.Wait(1f);
+        if (setStopTrigger)
+            ClearHowitzerTracking(); // 다 떨어짐
         Debug.Log("[Boss] Howitzer 모든 포탄 낙하 완료, stopHowitzer 트리거 작동");
 
         // 포격 자세 종료 애니메이션 트리거 (대소문자 둘 다 대비)
@@ -977,6 +1048,43 @@ public class BossAttackPatterns : MonoBehaviour
             SetTriggerIfExists("stopHowitzer");
             animator.SetTrigger("StopHowitzer");
         }
+    }
+
+    /// <summary>(v2) 곡사 착탄 x 를 제한할 방 범위. 지정하지 않으면 제한 없음 (예전과 같음).</summary>
+    public void SetRoomRange(float minX, float maxX)
+    {
+        if (minX >= maxX)
+            return;
+
+        _roomMinX = minX;
+        _roomMaxX = maxX;
+    }
+
+    /// <summary>
+    /// 곡사 착탄 높이 = 플레이어 높이. 공중(점프·낙하)이면 발밑 바닥에 섰을 때의 높이 → 공중에 착탄하지 않게.
+    /// 천장·벽에 붙어 있으면 그 높이 그대로 (거기 있는 플레이어를 노리는 기존 동작).
+    /// </summary>
+    private float GetHowitzerTargetY()
+    {
+        if (_playerState == null)
+        {
+            // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/PlayerState — 이동 상태 읽기 (원본 수정 없음)
+            _playerState = player.GetComponentInParent<PlayerState>();
+            _playerCollider = player.GetComponentInParent<Collider2D>();
+        }
+
+        float playerY = player.position.y;
+        if (_playerState == null || _playerState.isGrounded || _playerState.isOnCeiling || _playerState.isWallSliding)
+            return playerY;
+
+        var filter = new ContactFilter2D { useTriggers = false };
+        filter.SetLayerMask(LayerMask.GetMask("ground", "groundOnly")); // PlayerMove 의 걷는 바닥과 같은 레이어
+        int count = Physics2D.Raycast(player.position, Vector2.down, filter, _floorRayHits, HowitzerFloorRayDistance);
+        if (count == 0)
+            return playerY;
+
+        float footOffset = _playerCollider != null ? playerY - _playerCollider.bounds.min.y : 0f;
+        return Mathf.Min(playerY, _floorRayHits[0].point.y + footOffset);
     }
 
     /// <summary>
@@ -991,7 +1099,7 @@ public class BossAttackPatterns : MonoBehaviour
             animator.SetTrigger("CannonAnticipation");
         }
 
-        yield return new WaitForSeconds(0.5f);
+        yield return UnMachine.Boss.BossTime.Wait(0.5f);
 
         // 배열에서 랜덤 발사 위치 선택
         Vector3 firePosition = GetRandomFirePoint(
@@ -1000,7 +1108,7 @@ public class BossAttackPatterns : MonoBehaviour
         );
         FireCannonball(firePosition, cannonDamage, cannonRange);
 
-        yield return new WaitForSeconds(cannonCastTime - 0.5f);
+        yield return UnMachine.Boss.BossTime.Wait(cannonCastTime - 0.5f);
     }
 
     /// <summary>
@@ -1071,7 +1179,7 @@ public class BossAttackPatterns : MonoBehaviour
         // 돌진 경로 예고 (v2 예고 상태부터 이미 켜져 있을 수 있음 — C4 처럼 예고 없이 들어오면 여기서 켬)
         ShowChargeWarning();
 
-        yield return new WaitForSeconds(0.3f);
+        yield return UnMachine.Boss.BossTime.Wait(0.3f);
 
         // 플레이어 방향 계산 (X축 부호만 사용)
         // normalize()를 쓰면 플레이어가 위에 있을 때 direction.x 가 0에 수렴해
@@ -1093,11 +1201,11 @@ public class BossAttackPatterns : MonoBehaviour
         bool isCharging = true;
         bool hasHitWall = false;
         _chargeHitWall = false;  // 돌진 시작 시 플래그 초기화
-        float chargeStartTime = Time.time;
+        float chargeElapsed = 0f; // 적 배율 시간 (칩 슬로우 중에는 천천히 흐름)
         const float MAX_CHARGE_TIME = 3f;
         Vector3 startPosition = transform.position;
         bool hasPassedPlayer = false;
-        float passedTime = 0f;
+        float passedElapsed = 0f;
 
         // 돌진 이펙트 생성 및 부착 (보스를 따라가도록 부모 지정)
         GameObject chargeFX = null;
@@ -1139,6 +1247,7 @@ public class BossAttackPatterns : MonoBehaviour
             audioSource.clip = chargeSound;
             audioSource.loop = true;
             audioSource.Play();
+            _isChargeSoundPlaying = true;
         }
 
         // 달리기 시작 = 예고 끝 → 예고 띠 끄고 발밑 먼지 꼬리 (2026-11-30)
@@ -1152,7 +1261,7 @@ public class BossAttackPatterns : MonoBehaviour
         while (isCharging && !hasHitWall)
         {
             // 타임아웃 체크
-            if (Time.time - chargeStartTime > MAX_CHARGE_TIME)
+            if (chargeElapsed > MAX_CHARGE_TIME)
             {
                 Debug.LogWarning("[Boss] 돌진 타임아웃 - 강제 종료");
                 break;
@@ -1168,7 +1277,7 @@ public class BossAttackPatterns : MonoBehaviour
             // 이동
             if (rb2d != null)
             {
-                rb2d.linearVelocity = new Vector2(chargeDirectionX * chargeSpeed, rb2d.linearVelocity.y);
+                rb2d.linearVelocity = new Vector2(chargeDirectionX * chargeSpeed * UnMachine.Boss.BossTime.Scale, rb2d.linearVelocity.y);
             }
 
             // 판정 박스 활성화 (OnChargeImpactCheck로 위임)
@@ -1178,10 +1287,10 @@ public class BossAttackPatterns : MonoBehaviour
             if (!hasPassedPlayer && player != null && (player.position.x - transform.position.x) * chargeDirectionX < 0f)
             {
                 hasPassedPlayer = true;
-                passedTime = Time.time;
+                passedElapsed = chargeElapsed;
             }
 
-            if (brakeAfterPass && hasPassedPlayer && Time.time - passedTime >= chargeBrakeDelay)
+            if (brakeAfterPass && hasPassedPlayer && chargeElapsed - passedElapsed >= chargeBrakeDelay)
             {
                 Debug.Log("[Boss] 돌진 Brake 정지 (C1)");
                 yield return BrakeSlide(chargeDirectionX, chargeSpeed);
@@ -1212,6 +1321,7 @@ public class BossAttackPatterns : MonoBehaviour
             if (hasHitWall) break;
 
             yield return null;
+            chargeElapsed += UnMachine.Boss.BossTime.DeltaTime;
         }
 
         // 돌진 종료 후 속도 정지
@@ -1224,12 +1334,7 @@ public class BossAttackPatterns : MonoBehaviour
         _chargeFx?.End();
 
         // 돌진 사운드 정지
-        if (audioSource != null && audioSource.clip == chargeSound)
-        {
-            audioSource.Stop();
-            audioSource.loop = false;
-            audioSource.clip = null;
-        }
+        StopChargeSound();
 
 
         // 돌진 이펙트 소멸 처리
@@ -1249,18 +1354,20 @@ public class BossAttackPatterns : MonoBehaviour
         {
             LastChargeHitWallBeforePass = !hasPassedPlayer; // v2 C1 예외 (T57)
             Debug.Log("[Boss] 돌진 벽 충돌 - 스턴 시작");
-            ChargeHitWall?.Invoke(); // v2 그로기 +25 (T61)
             PlayChargeWallImpact(chargeDirectionX); // 벽 쪽 먼지 폭발 + 흔들림 (2026-11-30)
 
             // 충돌 이펙트 (필요시 추가)
             // 스턴 애니메이션 트리거
             if (animator != null)
             {
-                animator.SetTrigger("ChargeStun");
+                SetTriggerIfExists("ChargeStun");
             }
 
+            // 맨 끝: 게이지가 차면 여기서 바로 그로기 → ForceStopAllPatterns 가 위 트리거까지 정리한다
+            ChargeHitWall?.Invoke(); // v2 그로기 +25 (T61)
+
             // 1초 동안 스턴
-            yield return new WaitForSeconds(chargeStunDuration);
+            yield return UnMachine.Boss.BossTime.Wait(chargeStunDuration);
 
             Debug.Log("[Boss] 돌진 스턴 해제");
         }
@@ -1333,8 +1440,8 @@ public class BossAttackPatterns : MonoBehaviour
             _chargeDustTrail.transform.position = transform.position;
         }
 
-        // 잔상 생성·페이드, 속도선·앞 파동 위치 (돌진 이동과 같은 Time.deltaTime)
-        _chargeFx?.Tick(Time.deltaTime);
+        // 잔상 생성·페이드, 속도선·앞 파동 위치 (돌진 이동과 같은 적 배율 시간)
+        _chargeFx?.Tick(UnMachine.Boss.BossTime.DeltaTime);
 
         if (_isStompWarningVisible)
         {
@@ -1773,7 +1880,7 @@ public class BossAttackPatterns : MonoBehaviour
             float speed = Mathf.Lerp(startSpeed, 0f, elapsed / chargeBrakeSlideTime);
             if (rb2d != null)
             {
-                rb2d.linearVelocity = new Vector2(directionX * speed, rb2d.linearVelocity.y);
+                rb2d.linearVelocity = new Vector2(directionX * speed * UnMachine.Boss.BossTime.Scale, rb2d.linearVelocity.y);
             }
 
             OnChargeImpactCheck();
@@ -1782,7 +1889,7 @@ public class BossAttackPatterns : MonoBehaviour
                 break; // 미끄러지다 벽에 닿으면 그 자리에서 멈춤 (지나친 뒤라 C1 벽 예외 아님)
             }
 
-            elapsed += Time.deltaTime;
+            elapsed += UnMachine.Boss.BossTime.DeltaTime;
             yield return null;
         }
     }
@@ -1831,7 +1938,7 @@ public class BossAttackPatterns : MonoBehaviour
             animator.SetTrigger("DroneSpawnAnticipation");
         }
 
-        yield return new WaitForSeconds(droneSpawnAnticipationTime);
+        yield return UnMachine.Boss.BossTime.Wait(droneSpawnAnticipationTime);
 
         Transform spawnOrigin = bossController.GetDroneSpawnOrigin();
 
@@ -1848,9 +1955,14 @@ public class BossAttackPatterns : MonoBehaviour
                 bossController.RegisterDrone(drone);
 
                 // 지렁이 드론의 머리(ConductorDrone) 컴포넌트가 있는지 확인
-                ConductorDrone conductor = drone.GetComponent<ConductorDrone>();
+                // 머리는 빈 루트의 자식 (Drone.prefab). 루트에서만 찾으면 초기화가 안 불려, 풀에서 재사용한 드론이 멈춰 있다
+                ConductorDrone conductor = drone.GetComponentInChildren<ConductorDrone>(true);
                 if (conductor != null)
                 {
+                    // 풀 재사용: 부서져 꺼진 머리를 켜고, 지난 소환 때의 위치에서 보스 위치로 되돌린다
+                    conductor.gameObject.SetActive(true);
+                    conductor.transform.position = transform.position;
+                    conductor.SetSpawnRoot(drone); // 머리·몸체가 모두 부서지면 이 루트를 등록 해제
                     // 빈 오브젝트(spawnOrigin)의 위치값을 중심으로 무한대를 도는 centerPosition 설정
                     conductor.Initialize(bossController.GetPlayer(), bossController, spawnOrigin.position);
                     Debug.Log("[Boss] 지렁이 지휘자 드론 소환 완료 (보스 위치에서 생성, 빈 오브젝트 기준 무한대 궤도)");
@@ -1869,7 +1981,7 @@ public class BossAttackPatterns : MonoBehaviour
         }
 
         // 드론 상승 대기
-        yield return new WaitForSeconds(1f);
+        yield return UnMachine.Boss.BossTime.Wait(1f);
     }
 
     /// <summary>

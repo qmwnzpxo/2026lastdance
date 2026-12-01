@@ -35,6 +35,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
     private Vector3 centerPosition;
     private Coroutine attackCoroutine;
     private bool isInitialized = false;
+    private GameObject _spawnRoot; // 보스에 등록된 루트 (머리·몸체의 부모)
 
     // 위치 기록 관련 (지렁이 기차 움직임용)
     private List<Vector3> pathHistory = new List<Vector3>();
@@ -66,6 +67,35 @@ public class ConductorDrone : MonoBehaviour, IDamageable
         }
     }
 
+    /// <summary>보스에 등록된 드론 루트를 기억한다 (전부 부서지면 등록 해제할 대상).</summary>
+    public void SetSpawnRoot(GameObject root)
+    {
+        _spawnRoot = root;
+    }
+
+    /// <summary>
+    /// 머리나 몸체가 부서져 꺼진 뒤 호출한다. 머리와 몸체가 모두 부서졌으면 드론을 등록 해제한다 → 다음 P6 허용.
+    /// </summary>
+    public void NotifyMemberDestroyed()
+    {
+        if (!isDead)
+            return;
+
+        if (bodyDrones != null)
+        {
+            for (int i = 0; i < bodyDrones.Length; i++)
+            {
+                if (bodyDrones[i] != null && bodyDrones[i].gameObject.activeSelf)
+                    return;
+            }
+        }
+
+        if (bossController != null)
+        {
+            bossController.ReleaseDrone(_spawnRoot);
+        }
+    }
+
     /// <summary>
     /// 드론 초기화
     /// </summary>
@@ -80,6 +110,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
         currentHP = droneHP;
         isDead = false;
         pathTime = 0f;
+        pathHistory.Clear(); // 풀 재사용: 지난 소환의 경로가 남으면 몸체가 옛 위치로 날아간다
 
         // 콜라이더 활성화
         if (droneCollider != null)
@@ -104,7 +135,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
         // 빈 오브젝트 중심 좌표 부근에 닿을 때까지 이동
         while (Vector3.Distance(transform.position, centerPosition) > 0.2f && !isDead)
         {
-            transform.position = Vector3.MoveTowards(transform.position, centerPosition, moveSpeed * Time.deltaTime);
+            transform.position = Vector3.MoveTowards(transform.position, centerPosition, moveSpeed * UnMachine.Boss.BossTime.DeltaTime);
             UpdatePathHistory();
             yield return null;
         }
@@ -132,6 +163,8 @@ public class ConductorDrone : MonoBehaviour, IDamageable
         {
             if (bodyDrones[i] != null)
             {
+                // 풀 재사용: 지난 소환에서 부서진 몸체는 꺼져 있다. 켜지 않으면 Initialize 의 코루틴 시작이 에러
+                bodyDrones[i].gameObject.SetActive(true);
                 bodyDrones[i].Initialize(player, bossController, this, i + 1, bodyDrones.Length);
             }
         }
@@ -154,7 +187,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
                 }
             }
 
-            pathTime += Time.deltaTime * infinityPathSpeed;
+            pathTime += UnMachine.Boss.BossTime.DeltaTime * infinityPathSpeed;
 
             // ∞ 루트 (Lemniscate) 경로 계산
             float x = centerPosition.x + infinityPathScale * Mathf.Cos(pathTime);
@@ -163,7 +196,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
             Vector3 targetPosition = new Vector3(x, y, 0f);
 
             // 부드러운 이동
-            transform.position = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * Time.deltaTime);
+            transform.position = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * UnMachine.Boss.BossTime.DeltaTime);
 
             // 위치 기록 갱신
             UpdatePathHistory();
@@ -185,7 +218,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
                 FireEnergyBullet();
             }
 
-            yield return new WaitForSeconds(energyBulletInterval);
+            yield return UnMachine.Boss.BossTime.Wait(energyBulletInterval);
         }
     }
 
@@ -287,14 +320,11 @@ public class ConductorDrone : MonoBehaviour, IDamageable
         // 몸체 드론들에게 사망 통보 (흩어지기)
         NotifyBodyDronesOfDeath();
 
-        // 보스 컨트롤러에서 드론 제거
-        if (bossController != null)
-        {
-            bossController.UnregisterDrone(gameObject);
-        }
-
         // 사망 이펙트 (필요시 추가)
         gameObject.SetActive(false);
+
+        // 몸체가 남아 있으면 등록을 유지한다 (모두 부서져야 해제)
+        NotifyMemberDestroyed();
     }
 
     /// <summary>

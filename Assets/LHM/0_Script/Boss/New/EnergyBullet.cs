@@ -73,7 +73,7 @@ public class EnergyBullet : MonoBehaviour
             return;
 
         // 수명 감소
-        currentLifetime -= Time.deltaTime;
+        currentLifetime -= UnMachine.Boss.BossTime.DeltaTime;
         if (currentLifetime <= 0f)
         {
             DestroyBullet();
@@ -83,18 +83,27 @@ public class EnergyBullet : MonoBehaviour
         // rb2d가 없거나 Kinematic인 경우 transform으로 직접 이동 (폴백)
         if (rb2d == null || rb2d.isKinematic)
         {
-            transform.position += moveDirection * bulletSpeed * Time.deltaTime;
+            transform.position += moveDirection * bulletSpeed * UnMachine.Boss.BossTime.DeltaTime;
         }
 
         // 스케일 성장
         if (currentSize < maxSize)
         {
-            currentSize += growthRate * Time.deltaTime;
+            currentSize += growthRate * UnMachine.Boss.BossTime.DeltaTime;
             currentSize = Mathf.Min(currentSize, maxSize);
             transform.localScale = Vector3.one * currentSize;
 
             // 크기에 비례하여 데미지 증가
             currentDamage = baseDamage + (currentSize - initialSize) * damageMultiplier;
+        }
+    }
+
+    private void FixedUpdate()
+    {
+        // 일반 적 탄(EnemyBullet)과 같게 매 물리 프레임 적 배율로 속도 갱신
+        if (isInitialized && rb2d != null)
+        {
+            rb2d.linearVelocity = moveDirection * (bulletSpeed * UnMachine.Boss.BossTime.Scale);
         }
     }
 

@@ -34,6 +34,8 @@ public class BodyDrone : MonoBehaviour, IDamageable
     private bool isDead = false;
     private bool isScattered = false;
     private ConductorDrone conductorDrone;
+    private ConductorDrone _owner; // 머리가 죽어도 유지 (conductorDrone 은 흩어질 때 비움) — 파괴 알림용
+    private const float ScatterMoveMarginSeconds = 0.5f; // 이동 제한 시간 여유 (예상 이동 시간에 더함)
     private int bodyIndex;
     private int totalBodyCount;
     private Coroutine fireCoroutine;
@@ -79,6 +81,7 @@ public class BodyDrone : MonoBehaviour, IDamageable
         if (playerTransform != null) player = playerTransform;
         if (controller != null) bossController = controller;
         conductorDrone = conductor;
+        _owner = conductor;
         bodyIndex = index;
         totalBodyCount = totalCount;
         currentHP = droneHP;
@@ -125,13 +128,13 @@ public class BodyDrone : MonoBehaviour, IDamageable
 
                 // 헤드의 속도보다 너무 느리면 꼬리가 점점 뒤처지므로, 헤드 속도보다 항상 충분히 빠르게 따라가도록 보정
                 float speedLimit = Mathf.Max(followSpeed, conductorDrone.GetMoveSpeed() * 1.5f);
-                transform.position = Vector3.MoveTowards(transform.position, targetPosition, speedLimit * Time.deltaTime);
+                transform.position = Vector3.MoveTowards(transform.position, targetPosition, speedLimit * UnMachine.Boss.BossTime.DeltaTime);
             }
             else
             {
                 // 기록이 아직 없을 때는 지휘자 드론의 현재 위치를 바로 추적
                 Vector3 targetPosition = conductorDrone.GetCurrentPosition();
-                transform.position = Vector3.MoveTowards(transform.position, targetPosition, followSpeed * Time.deltaTime);
+                transform.position = Vector3.MoveTowards(transform.position, targetPosition, followSpeed * UnMachine.Boss.BossTime.DeltaTime);
             }
 
             yield return null;
@@ -183,21 +186,7 @@ public class BodyDrone : MonoBehaviour, IDamageable
 
 
             // 랜덤 위치로 이동
-            while (Vector2.Distance(transform.position, scatterTarget) > 0.5f && !isDead)
-            {
-                Vector3 direction = (scatterTarget - transform.position).normalized;
-                if (rb2d != null)
-                {
-                    rb2d.linearVelocity = direction * scatterSpeed;
-                }
-                yield return null;
-            }
-
-            // 속도 정지
-            if (rb2d != null)
-            {
-                rb2d.linearVelocity = Vector2.zero;
-            }
+            yield return MoveToScatterTarget(scatterTarget);
         }
 
         // 총알 발사 후 이동 반복
@@ -216,7 +205,7 @@ public class BodyDrone : MonoBehaviour, IDamageable
 
             // 랜덤 대기 시간 (1~3초)
             float waitTime = Rng.RangeLikeUnity(minFireInterval, maxFireInterval);
-            yield return new WaitForSeconds(waitTime);
+            yield return UnMachine.Boss.BossTime.Wait(waitTime);
 
             // 새로운 랜덤 위치로 이동
             if (player != null)
@@ -232,22 +221,40 @@ public class BodyDrone : MonoBehaviour, IDamageable
 
 
 
-                while (Vector2.Distance(transform.position, newTarget) > 0.5f && !isDead)
-                {
-                    Vector3 direction = (newTarget - transform.position).normalized;
-                    if (rb2d != null)
-                    {
-                        rb2d.linearVelocity = direction * scatterSpeed;
-                    }
-                    yield return null;
-                }
-
-                // 속도 정지
-                if (rb2d != null)
-                {
-                    rb2d.linearVelocity = Vector2.zero;
-                }
+                yield return MoveToScatterTarget(newTarget);
             }
+        }
+    }
+
+    /// <summary>
+    /// 흩어진 상태의 이동. 목표가 벽 밖이면 도달할 수 없으므로, 막힘 없이 갈 때 걸릴 시간 + 여유가 지나면
+    /// 그 자리에서 멈추고 다음 행동(사격)으로 넘어간다.
+    /// </summary>
+    private IEnumerator MoveToScatterTarget(Vector3 target)
+    {
+        float expectedSeconds = scatterSpeed > 0f
+            ? Vector2.Distance(transform.position, target) / scatterSpeed
+            : 0f;
+        float limitSeconds = expectedSeconds + ScatterMoveMarginSeconds;
+        float elapsed = 0f;
+
+        while (Vector2.Distance(transform.position, target) > 0.5f && !isDead && elapsed < limitSeconds)
+        {
+            // x·y 만: 루트 z 가 0 이 아니면 정규화에 z 가 섞여 속도가 줄어든다
+            Vector2 direction = ((Vector2)target - (Vector2)transform.position).normalized;
+            if (rb2d != null)
+            {
+                rb2d.linearVelocity = direction * (scatterSpeed * UnMachine.Boss.BossTime.Scale);
+            }
+
+            elapsed += UnMachine.Boss.BossTime.DeltaTime;
+            yield return null;
+        }
+
+        // 속도 정지
+        if (rb2d != null)
+        {
+            rb2d.linearVelocity = Vector2.zero;
         }
     }
 
@@ -282,14 +289,14 @@ public class BodyDrone : MonoBehaviour, IDamageable
     {
         // 머리와의 거리 순서 기반 초기 딜레이 (bodyIndex 1 = 0초, 2 = 0.5초, ...)
         float initialDelay = (bodyIndex - 1) * 0.5f;
-        yield return new WaitForSeconds(initialDelay);
+        yield return UnMachine.Boss.BossTime.Wait(initialDelay);
 
         float period = Mathf.Max(totalBodyCount * 0.5f, 0.5f);
 
         while (!isDead && !isScattered)
         {
             FireWaveBullet();
-            yield return new WaitForSeconds(period);
+            yield return UnMachine.Boss.BossTime.Wait(period);
         }
     }
 
@@ -355,14 +362,14 @@ public class BodyDrone : MonoBehaviour, IDamageable
         // 코루틴 중지
         StopAllCoroutines();
 
-        // 보스 컨트롤러에서 드론 제거
-        if (bossController != null)
-        {
-            bossController.UnregisterDrone(gameObject);
-        }
-
         // 사망 이펙트 (필요시 추가)
         gameObject.SetActive(false);
+
+        // 머리까지 모두 부서졌으면 드론 등록 해제 (꺼진 뒤에 호출해야 남은 수에 자신이 안 잡힘)
+        if (_owner != null)
+        {
+            _owner.NotifyMemberDestroyed();
+        }
     }
 
     private void OnDisable()

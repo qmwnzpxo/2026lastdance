@@ -157,6 +157,8 @@ public class BossController : MonoBehaviour, IDamageable
     // 2026-11-30 최상희 추가: 다시 시작할 때 등장 컷씬 건너뛰기 (BossBattleRestart.IsRestarted 사용)
     [Tooltip("On = 사망 후 다시 시작할 때 등장 컷씬을 건너뛰고 바로 전투 (처음 입장 때는 그대로 재생)")]
     [SerializeField] private bool _skipIntroOnRestart = true;
+    [Tooltip("컷씬을 건너뛴 재시작에서 전투 시작까지 대기 (초, 그동안 보스 무적). 0 = 바로 시작. 〔임시값〕")]
+    [SerializeField, Min(0f)] private float _restartBattleDelaySeconds = 1f;
 
     private UnMachine.Boss.BossBattleRestart _battleRestart;
 
@@ -167,6 +169,9 @@ public class BossController : MonoBehaviour, IDamageable
 
     // Start 에서 토글 + Driver 준비 상태로 확정. Driver 가 없거나 꺼져 있으면 기존 흐름으로 동작한다.
     private bool _isFlowV2Active;
+
+    private const int IgnoreRaycastLayer = 2; // Unity 기본 레이어 (무적 동안 사용)
+    private int _hittableLayer;               // 씬에 설정된 보스 레이어 (enemy)
 
     // 현재 상태
     private BossState currentState = BossState.Appearing;
@@ -256,6 +261,7 @@ public class BossController : MonoBehaviour, IDamageable
 
     private void Awake()
     {
+        _hittableLayer = gameObject.layer;
         currentHP = maxHP;
         InitializeObjectPools();
 
@@ -306,8 +312,7 @@ public class BossController : MonoBehaviour, IDamageable
         if (_skipIntroOnRestart && _battleRestart != null && _battleRestart.IsRestarted)
         {
             GameLog.Info("[Boss] 다시 시작 → 등장 컷씬 건너뜀", this);
-            ChangeState(BossState.Appearing);
-            FinishAppearing();
+            RunRestartDelayAsync().Forget();
         }
         // 등장 연출 시작 (2026-11-30: 컷씬 On 이면 새 등장 컷씬, Off 면 예전 낙하)
         else if (_useIntroCutscene)
@@ -333,6 +338,28 @@ public class BossController : MonoBehaviour, IDamageable
         _battleRestart = new UnMachine.Boss.BossBattleRestart(
             this, playerState, _restartDelaySeconds, _restartFadeSeconds);
         _battleRestart.ApplyPendingRestore();
+    }
+
+    /// <summary>컷씬 없는 재시작: 화면을 볼 시간을 준 뒤 전투 시작. 대기 중에는 Appearing(무적).</summary>
+    private async Cysharp.Threading.Tasks.UniTaskVoid RunRestartDelayAsync()
+    {
+        ChangeState(BossState.Appearing);
+
+        try
+        {
+            await Cysharp.Threading.Tasks.UniTask.Delay(
+                System.TimeSpan.FromSeconds(Mathf.Max(0f, _restartBattleDelaySeconds)),
+                cancellationToken: destroyCancellationToken);
+        }
+        catch (System.OperationCanceledException)
+        {
+            return; // 보스 파괴 (씬 종료)
+        }
+
+        if (currentState != BossState.Appearing)
+            return; // 대기 중 사망 (테스트 패널 즉시 사망)
+
+        FinishAppearing();
     }
 
     /// <summary>(2026-11-30) 등장 컷씬 → 끝나면(건너뛰어도) 전투 시작. 무적(Appearing)은 컷씬 내내 유지.</summary>
@@ -454,7 +481,7 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ReturnBulletToPool(GameObject bullet)
     {
-        if (bullet != null)
+        if (bullet != null && bullet.activeSelf) // 이미 꺼짐 = 반환됨 → 풀에 두 번 넣지 않는다
         {
             bullet.SetActive(false);
             bulletPool.Enqueue(bullet);
@@ -492,7 +519,7 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ReturnCannonballToPool(GameObject cannonball)
     {
-        if (cannonball != null)
+        if (cannonball != null && cannonball.activeSelf) // 이미 꺼짐 = 반환됨 → 풀에 두 번 넣지 않는다
         {
             cannonball.SetActive(false);
             cannonballPool.Enqueue(cannonball);
@@ -655,7 +682,7 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ReturnWarningMarkerToPool(GameObject marker)
     {
-        if (marker != null)
+        if (marker != null && marker.activeSelf) // 이미 꺼짐 = 반환됨 → 풀에 두 번 넣지 않는다
         {
             marker.SetActive(false);
             warningMarkerPool.Enqueue(marker);
@@ -703,7 +730,7 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ReturnAirBurstPelletToPool(GameObject pellet)
     {
-        if (pellet != null)
+        if (pellet != null && pellet.activeSelf) // 이미 꺼짐 = 반환됨 → 풀에 두 번 넣지 않는다
         {
             pellet.SetActive(false);
             airBurstPelletPool.Enqueue(pellet);
@@ -729,7 +756,7 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ReturnBouncePelletToPool(GameObject pellet)
     {
-        if (pellet != null)
+        if (pellet != null && pellet.activeSelf) // 이미 꺼짐 = 반환됨 → 풀에 두 번 넣지 않는다
         {
             pellet.SetActive(false);
             bouncePelletPool.Enqueue(pellet);
@@ -803,7 +830,7 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ReturnDroneToPool(GameObject drone)
     {
-        if (drone != null)
+        if (drone != null && drone.activeSelf) // 이미 꺼짐 = 반환됨 → 풀에 두 번 넣지 않는다
         {
             drone.SetActive(false);
             dronePool.Enqueue(drone);
@@ -975,6 +1002,7 @@ public class BossController : MonoBehaviour, IDamageable
 
         // 무적 표시 여부 갱신 (바뀐 경우에만 알림)
         UpdateInvulnerableNotification();
+        UpdateHittableLayer();
 
         // Dead 최초 진입 알림 — Dead→Dead 재진입은 무시
         if (newState == BossState.Dead && !_hasDied)
@@ -1317,6 +1345,7 @@ public class BossController : MonoBehaviour, IDamageable
             if (active)
             {
                 boosterAudioSource.clip = boosterSound;
+                boosterAudioSource.loop = true; // 돌진과 같은 AudioSource 를 쓰는 씬: 돌진이 끝나며 loop 를 끈다
                 boosterAudioSource.Play();
             }
             else
@@ -1480,6 +1509,10 @@ public class BossController : MonoBehaviour, IDamageable
     {
         // 매 프레임 플레이어 방향으로 보스 회전
         FacePlayer();
+
+        // 칩 슬로우·히트스톱에 애니도 맞춘다 (짓밟기 판정이 애니 이벤트라 대기 시간과 같은 배율이어야 함)
+        if (_isFlowV2Active && animator != null)
+            animator.speed = UnMachine.Boss.BossTime.Scale;
 
         _battleRestart?.Tick();
 
@@ -2081,6 +2114,19 @@ public class BossController : MonoBehaviour, IDamageable
     }
 
     /// <summary>
+    /// (v2, BUG-034) 피해를 받지 않는 동안(등장·페이즈 전환·사망) 보스를 타격 레이어에서 뺀다.
+    /// 플레이어 공격·대시는 enemy 레이어에 닿기만 해도 게이지를 채우므로, 무적 보스는 판정에 걸리지 않게 한다 (CSH 원본 수정 없음).
+    /// </summary>
+    private void UpdateHittableLayer()
+    {
+        if (!_isFlowV2Active)
+            return;
+
+        bool isHittable = !ComputeInvulnerable() && currentState != BossState.Dead;
+        gameObject.layer = isHittable ? _hittableLayer : IgnoreRaycastLayer;
+    }
+
+    /// <summary>
     /// 플레이어 참조 설정
     /// </summary>
     public void SetPlayer(Transform playerTransform)
@@ -2131,6 +2177,18 @@ public class BossController : MonoBehaviour, IDamageable
         if (drone != null && activeDrones.Contains(drone))
         {
             activeDrones.Remove(drone);
+        }
+    }
+
+    /// <summary>
+    /// 전부 부서진 드론을 등록 해제하고 풀에 돌려준다. 등록돼 있을 때만 한다
+    /// (사망 정리·되감기가 이미 회수한 드론이 풀에 두 번 들어가지 않게).
+    /// </summary>
+    public void ReleaseDrone(GameObject drone)
+    {
+        if (drone != null && activeDrones.Remove(drone))
+        {
+            ReturnDroneToPool(drone);
         }
     }
 
@@ -2201,7 +2259,6 @@ public class BossController : MonoBehaviour, IDamageable
         internal Vector3 Position;
         internal Vector3 LocalScale;
         internal bool HasBody;
-        internal Vector2 Velocity;
         internal float Hp;
         internal ulong RandomState; // 레거시 흐름용 BossRandom 상태 (v2 는 Flow 안에 따로 저장)
         internal readonly List<GameObject> Drones = new List<GameObject>();
@@ -2228,7 +2285,6 @@ public class BossController : MonoBehaviour, IDamageable
             Position = transform.position,
             LocalScale = transform.localScale,
             HasBody = rb2d != null,
-            Velocity = rb2d != null ? rb2d.linearVelocity : Vector2.zero,
             Hp = currentHP,
             RandomState = UnMachine.Boss.BossRandom.CaptureState(),
         };
@@ -2257,7 +2313,7 @@ public class BossController : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// 저장한 상태로 덮어쓴다 (빨강 칩 재생 시작): 패턴·발사체·기록 중 소환된 드론 정리 → 위치·방향·속도·HP → 흐름·그로기.
+    /// 저장한 상태로 덮어쓴다 (빨강 칩 재생 시작): 패턴·발사체·기록 중 소환된 드론 정리 → 위치·방향·HP (속도는 0) → 흐름·그로기.
     /// 진행 중이던 패턴은 같은 단위를 예고부터 다시 한다 (v2). 레거시 흐름은 Idle 부터 다시.
     /// 기록 중 사망·페이즈 전환이 끝났거나(페이즈가 바뀜) 루프가 새로 시작됐으면 되돌리지 않고 그대로 둔다.
     /// </summary>
@@ -2299,13 +2355,13 @@ public class BossController : MonoBehaviour, IDamageable
                 ReturnDroneToPool(drone);
         }
 
-        // 3) 위치·방향·속도 (리지드바디 위치도 같이 맞춰야 다음 물리 스텝에서 되돌아가지 않음)
+        // 3) 위치·방향 복원, 속도 0 (리지드바디 위치도 같이 맞춰야 다음 물리 스텝에서 되돌아가지 않음)
         transform.position = snapshot.Position;
         transform.localScale = snapshot.LocalScale;
         if (snapshot.HasBody && rb2d != null)
         {
             rb2d.position = snapshot.Position;
-            rb2d.linearVelocity = snapshot.Velocity;
+            rb2d.linearVelocity = Vector2.zero; // 저장 당시 속도(돌진 등)는 되돌리지 않는다: 패턴을 예고부터 다시 하므로 예고 동안 미끄러진다 (걷기는 흐름이 다시 넣음)
         }
 
         // 4) HP — 페이즈 경계를 넘나드는 복원은 하지 않는다 (페이즈·전환 요청은 되돌리지 않음)

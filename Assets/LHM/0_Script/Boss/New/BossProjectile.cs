@@ -20,6 +20,8 @@ public class BossProjectile : MonoBehaviour
     [SerializeField] private float maxScale = 10f;
     [SerializeField] private float growthRate = 0.4f;
 
+    private const float MinTimeScale = 0.001f; // 완전 정지(0)면 속도를 되살릴 수 없어 하한을 둔다
+
     private Rigidbody2D rb2d;
     private BossController bossController;
     private float damage;
@@ -34,6 +36,8 @@ public class BossProjectile : MonoBehaviour
     private float facingDirectionX = 1f;          // 이미지 좌우 반전 상태 캐싱용 (-1 또는 1)
     private float instanceMaxScale;               // 배율이 적용된 개별 최대 크기
     private float instanceGrowthRate;             // 배율이 적용된 개별 성장 속도
+    private float _appliedTimeScale = 1f;         // 지금 속도·중력에 반영돼 있는 적 배율
+    private float _baseGravityScale;              // 배율 적용 전 중력
 
     private void Awake()
     {
@@ -44,13 +48,43 @@ public class BossProjectile : MonoBehaviour
 
     private void OnEnable()
     {
+        ResetTimeScale();
         currentLifetime = lifetime;
+    }
+
+    private void FixedUpdate()
+    {
+        ApplyTimeScale();
+    }
+
+    /// <summary>
+    /// 적 배율이 바뀐 만큼 속도(배율)와 중력(배율²)을 바꾼다 → 직선탄·포물선탄 모두 같은 궤적을 느리게 난다.
+    /// </summary>
+    private void ApplyTimeScale()
+    {
+        if (rb2d == null)
+            return;
+
+        float scale = Mathf.Max(MinTimeScale, UnMachine.Boss.BossTime.Scale);
+        if (Mathf.Approximately(scale, _appliedTimeScale))
+            return;
+
+        rb2d.linearVelocity *= scale / _appliedTimeScale;
+        rb2d.gravityScale = _baseGravityScale * scale * scale;
+        _appliedTimeScale = scale;
+    }
+
+    /// <summary>초기화에서 원래 속도·중력을 정한 뒤 호출. 배율은 다음 물리 프레임 전에 반영된다.</summary>
+    private void ResetTimeScale()
+    {
+        _appliedTimeScale = 1f;
+        _baseGravityScale = rb2d != null ? rb2d.gravityScale : 0f;
     }
 
     private void Update()
     {
         // 수명 감소
-        currentLifetime -= Time.deltaTime;
+        currentLifetime -= UnMachine.Boss.BossTime.DeltaTime;
         if (currentLifetime <= 0f)
         {
             ReturnToPool();
@@ -63,14 +97,14 @@ public class BossProjectile : MonoBehaviour
         {
             if (rb2d == null || rb2d.isKinematic)
             {
-                transform.position += moveDirection * bulletSpeed * Time.deltaTime;
+                transform.position += moveDirection * bulletSpeed * UnMachine.Boss.BossTime.DeltaTime;
             }
         }
 
         // 스케일 성장 (드론 총알 전용)
         if (isGrowing && currentScale < instanceMaxScale)
         {
-            currentScale += instanceGrowthRate * Time.deltaTime;
+            currentScale += instanceGrowthRate * UnMachine.Boss.BossTime.DeltaTime;
             currentScale = Mathf.Min(currentScale, instanceMaxScale);
             transform.localScale = new Vector3(facingDirectionX * currentScale, currentScale, currentScale);
         }
@@ -120,6 +154,7 @@ public class BossProjectile : MonoBehaviour
             rb2d.linearVelocity = direction * bulletSpeed;
         }
 
+        ResetTimeScale();
         currentLifetime = lifetime;
     }
 
@@ -151,6 +186,7 @@ public class BossProjectile : MonoBehaviour
             rb2d.linearVelocity = direction.normalized * bulletSpeed;
         }
 
+        ResetTimeScale();
         currentLifetime = lifetime;
     }
 
@@ -188,6 +224,7 @@ public class BossProjectile : MonoBehaviour
             rb2d.linearVelocity = velocity;
         }
 
+        ResetTimeScale();
         currentLifetime = lifetime;
         Debug.Log($"[BossProjectile] 대포탄 발사: 방향={direction}, 속도={cannonballSpeed}");
     }
@@ -226,6 +263,7 @@ public class BossProjectile : MonoBehaviour
             // velocity는 HowitzerCannonball.ExecuteAirBurst()에서 이미 설정함
         }
 
+        ResetTimeScale();
         currentLifetime = lifetime;
     }
 
@@ -251,6 +289,7 @@ public class BossProjectile : MonoBehaviour
         // 중력은 이미 HowitzerCannonball에서 설정됨
         // 수명은 기본값 사용
 
+        ResetTimeScale();
         currentLifetime = lifetime;
     }
 

@@ -50,7 +50,7 @@ namespace UnMachine.Boss
             new UnitPatternEntry(SelectionUnit.C4, AttackPattern.Howitzer, 0.4f, 0.6f),        // 끝 = P2 틈
         };
 
-        [Tooltip("레거시 패턴이 이 시간(초, Time.deltaTime 기준) 안에 안 끝나면 강제 종료. 기존 BT 노드 타임아웃과 같은 값")]
+        [Tooltip("레거시 패턴이 이 시간(초, 적 배율 시간) 안에 안 끝나면 강제 종료. 기존 BT 노드 타임아웃과 같은 값")]
         [SerializeField, Min(0.1f)] private float _legacyTimeoutSeconds = 10f;
 
         [Tooltip("활성 드론이 이 수 이상이면 P6 사용 불가 → 선택기가 P5 로 대체. spec: boss.md 4장 드론 최대 1")]
@@ -493,6 +493,7 @@ namespace UnMachine.Boss
                 _jumpSlamPattern = new JumpSlamPattern(
                     _jumpSlam, _boss, body, animator, _attackPatterns.StompEffectPrefab);
                 registry.Register(SelectionUnit.P1, _jumpSlamPattern);
+                _attackPatterns.SetRoomRange(_jumpSlam.RoomMinX, _jumpSlam.RoomMaxX); // 곡사 착탄도 같은 방 안으로
             }
 
             for (int i = 0; i < _unitPatterns.Length; i++)

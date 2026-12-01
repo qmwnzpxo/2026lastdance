@@ -165,7 +165,7 @@ public class HowitzerCannonball : MonoBehaviour
             return;
         }
 
-        _glowTime += Time.deltaTime;
+        _glowTime += UnMachine.Boss.BossTime.DeltaTime;
         _airBurstGlow.sprite = _bodySprite.sprite; // 애니메이션되는 스프라이트도 따라감
         _airBurstGlow.flipX = _bodySprite.flipX;
         _airBurstGlow.flipY = _bodySprite.flipY;
@@ -265,7 +265,7 @@ public class HowitzerCannonball : MonoBehaviour
 
         while (Vector2.Distance(transform.position, targetHeight) > 0.1f)
         {
-            transform.position = Vector3.MoveTowards(transform.position, targetHeight, riseSpeed * Time.deltaTime);
+            transform.position = Vector3.MoveTowards(transform.position, targetHeight, riseSpeed * UnMachine.Boss.BossTime.DeltaTime);
             yield return null;
         }
 
@@ -277,7 +277,7 @@ public class HowitzerCannonball : MonoBehaviour
         float waitedTime = 0f;
         while (currentState == HowitzerState.Waiting)
         {
-            waitedTime += Time.deltaTime;
+            waitedTime += UnMachine.Boss.BossTime.DeltaTime;
             if (waitedTime > 5f)
             {
                 Debug.LogWarning("[HowitzerCannonball] Waiting 타임아웃 - 풀로 자동 반환");
@@ -326,7 +326,7 @@ public class HowitzerCannonball : MonoBehaviour
             while (transform.position.y > burstY && elapsedTime < duration)
             {
                 Vector3 prevPos = transform.position;
-                elapsedTime += Time.deltaTime;
+                elapsedTime += UnMachine.Boss.BossTime.DeltaTime;
                 float t = elapsedTime / duration;
 
                 // 포물선 궤적 계산
@@ -350,7 +350,7 @@ public class HowitzerCannonball : MonoBehaviour
             while (Vector2.Distance(transform.position, fallTarget) > 0.1f && elapsedTime < duration)
             {
                 Vector3 prevPos = transform.position;
-                elapsedTime += Time.deltaTime;
+                elapsedTime += UnMachine.Boss.BossTime.DeltaTime;
                 float t = elapsedTime / duration;
 
                 // 포물선 궤적 계산
@@ -376,7 +376,7 @@ public class HowitzerCannonball : MonoBehaviour
             while (Vector2.Distance(transform.position, fallTarget) > 0.1f && elapsedTime < duration)
             {
                 Vector3 prevPos = transform.position;
-                elapsedTime += Time.deltaTime;
+                elapsedTime += UnMachine.Boss.BossTime.DeltaTime;
                 float t = elapsedTime / duration;
 
                 // 포물선 궤적 계산
