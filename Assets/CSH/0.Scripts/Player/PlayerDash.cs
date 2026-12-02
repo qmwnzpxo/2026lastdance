@@ -420,10 +420,12 @@ public partial class PlayerDash : MonoBehaviour
         else
             cameraFollow.HoldThenRestoreDamping(cameraDumpingScale);
 
-        if (!state.isOnCeiling)
+        if (!state.isOnCeiling && !state.isWallSliding)
             rb.linearVelocity = Vector2.up * 0.05f;
         if (state.currentChip == PlayerChip.blue)
         {
+            if (state.isOnCeiling)
+                return;
             // isGrounded는 PlayerMove(실행 순서상 뒤)가 갱신하므로 지금은 대시 전 값(땅이면 true)이 남아 있음.
             // 그대로 두면 다음 HandleDash가 "착지함"으로 보고 낙하 입력 창을 바로 닫아 버림 → 대시 직후는 공중으로 취급
             // (실제로 땅에 있으면 PlayerMove.CheckGround가 이번 프레임에 다시 true로 고침)
@@ -445,8 +447,10 @@ public partial class PlayerDash : MonoBehaviour
 
     void FixedUpdateDash()
     {
-
-        rb.MovePosition(dashTargetPosition);
+        // MovePosition은 물리 스텝 뒤에 적용되고 Interpolate로 transform.position이 한 프레임 뒤처져
+        // StopDash 직후 천장·벽 붙기 판정이 출발 위치에서 실행되므로 목표 위치로 즉시 반영한다.
+        rb.position = dashTargetPosition;
+        transform.position = dashTargetPosition;
 
         // 원래 위치 → 목표 위치 구간 전체를 한 번에 공격 판정
         SweepDashEnemies(dashOrigin, dashTargetPosition);

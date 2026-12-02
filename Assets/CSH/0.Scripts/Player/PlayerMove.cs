@@ -133,18 +133,21 @@ public class PlayerMove : MonoBehaviour
     public Transform SpriteTransform => spriteTransform;
     /// <summary>벽 끝 자동 등반 중 (이 동안 플레이어 입력 무시)</summary>
     public bool IsClimbing => isClimbing;
-    private bool _dashJustStopped;
+    private float _dashCeilingGrabTimer; // 대시 후 천장붙기 허용 남은 시간
 
     void OnDashStopped()
     {
-        _dashJustStopped = true;
         // 대시는 한 물리 프레임에 끝날 수 있어, 땅에서 쌓인 코요테 시간을 여기서 비움 (대시 후 공중 점프 방지)
         _coyoteCounter = 0f;
         _inJump = false;
 
-        // 대시로 벽에 닿으면 스페이스 홀드 없이 벽타기
+        // 대시로 천장·벽에 닿으면 스페이스 홀드 없이 바로 붙기
+        _dashCeilingGrabTimer = dashWallGrabTime;
         _dashWallGrabTimer = dashWallGrabTime;
         _dashWallSnapPending = true;
+
+        // 대시 종료 지점(rb.position)에서 즉시 천장·벽 판정 (보간 지연·중력 낙하 전에 바로 붙임)
+        TryAttachAfterDash();
     }
 
     private bool _runToggled; // 토글 방식 달리기가 켜져 있는지
@@ -321,20 +324,24 @@ public class PlayerMove : MonoBehaviour
 
     // ────────────────────────────────────────
     #region 물리 체크
+    // Rigidbody2D 보간(Interpolate)으로 transform.position이 한 물리 프레임 뒤처져 있어도
+    // 물리 기준 위치(rb.position)로 감지 좌표를 계산한다.
+    Vector2 CheckPos(Transform check) => rb.position + (Vector2)(check.position - transform.position);
+
     void CheckGround()
     {
-        state.isGrounded = SolidPhysics.OverlapBox(groundCheck.position, groundCheckSize, 0f, walkableLayer);
+        state.isGrounded = SolidPhysics.OverlapBox(CheckPos(groundCheck), groundCheckSize, 0f, walkableLayer);
     }
 
     void CheckCeiling()
     {
-        isTouchingCeiling = SolidPhysics.OverlapBox(ceilingCheck.position, ceilingCheckSize, 0f, groundLayer);
+        isTouchingCeiling = SolidPhysics.OverlapBox(CheckPos(ceilingCheck), ceilingCheckSize, 0f, groundLayer);
         ani.IsGrounded();
     }
     void CheckWall()
     {
         // 기존 레이 + 발~무릎 높이 보조 레이. 둘 중 하나라도 벽이면 벽으로 판정
-        Vector2 top = wallCheck.position;
+        Vector2 top = CheckPos(wallCheck);
         Vector2 low = top + Vector2.up * wallCheckLowOffset;
 
         state.isTouchingLWall = IsWallHit(top, Vector2.left) || IsWallHit(low, Vector2.left);
@@ -551,21 +558,72 @@ public class PlayerMove : MonoBehaviour
         }
     }
 
+    // 대시 종료 직후 물리 위치(rb.position)에서 천장·벽을 즉시 판정해 붙인다.
+    // Update까지 기다리면 보간·중력으로 천장/벽에서 떨어지거나 판정 창이 소모될 수 있다.
+    void TryAttachAfterDash()
+    {
+        if (state.isDashing || IsBlueFalling || state.isExhausted) return;
+
+        CheckCeiling();
+        if (isTouchingCeiling)
+        {
+            AttachToCeiling();
+            wasTouchingCeiling = true;
+            rb.linearVelocity = Vector2.zero;
+            return;
+        }
+
+        CheckWall();
+        if (!state.isTouchingLWall && !state.isTouchingRWall && _dashWallSnapPending)
+        {
+            _dashWallSnapPending = false;
+            TrySnapToWall();
+        }
+
+        if (state.isTouchingLWall || state.isTouchingRWall)
+        {
+            state.isWallSliding = true;
+            _wasWallSliding = true;
+            _dashWallGrabTimer = 0f;
+            _dashWallSnapPending = false;
+            rb.gravityScale = 0f;
+            rb.linearVelocity = Vector2.zero;
+        }
+    }
+
     void TrySnapToWall()
     {
         if (state.isTouchingLWall || state.isTouchingRWall) return;
 
-        Vector2 dir = _lastFacingRight ? Vector2.right : Vector2.left;
-        RaycastHit2D hit = SolidPhysics.Raycast(wallCheck.position, dir, dashWallSnapDistance, groundLayer);
-        if (hit.collider == null || hit.distance <= 0f || Mathf.Abs(hit.normal.x) < wallNormalMinX) return;
+        Vector2 primaryDir = _lastFacingRight ? Vector2.right : Vector2.left;
+        if (TrySnapToWallInDir(primaryDir)) return;
+        TrySnapToWallInDir(-primaryDir);
+    }
 
-        // 벽 감지 레이가 확실히 닿는 거리까지 벽 쪽으로 이동
-        float delta = hit.distance - wallCheckDistance * 0.8f;
+    bool TrySnapToWallInDir(Vector2 dir)
+    {
+        Vector2 top = CheckPos(wallCheck);
+        Vector2 low = top + Vector2.up * wallCheckLowOffset;
+
+        RaycastHit2D hit = SolidPhysics.Raycast(top, dir, dashWallSnapDistance, groundLayer);
+        if (hit.collider == null || hit.distance <= 0f || Mathf.Abs(hit.normal.x) < wallNormalMinX)
+            hit = SolidPhysics.Raycast(low, dir, dashWallSnapDistance, groundLayer);
+        if (hit.collider == null || hit.distance <= 0f || Mathf.Abs(hit.normal.x) < wallNormalMinX)
+            return false;
+
+        // 콜라이더 반지름 안쪽으로 파고들지 않으면서 벽 감지 레이(wallCheckDistance) 안에 들어오는 거리까지 밀착
+        float bodyRadius = bodyCollider != null ? bodyCollider.bounds.extents.x : 0f;
+        float targetDist = Mathf.Max(bodyRadius + 0.01f, wallCheckDistance * 0.95f);
+        float delta = hit.distance - targetDist;
         if (delta > 0f)
+        {
             rb.position += dir * delta;
+            transform.position += (Vector3)(dir * delta);
+        }
 
-        if (_lastFacingRight) state.isTouchingRWall = true;
+        if (dir.x > 0f) state.isTouchingRWall = true;
         else state.isTouchingLWall = true;
+        return true;
     }
 
     // 파랑 칩 낙하 강타 중에는 벽붙기 금지
@@ -795,20 +853,33 @@ public class PlayerMove : MonoBehaviour
 
     void HandleCeilingAttach()
     {
+        if (_dashCeilingGrabTimer > 0f)
+            _dashCeilingGrabTimer -= CustomTime.ScaledDeltaTime(state.category);
+
         bool justTouchedCeiling = isTouchingCeiling && !wasTouchingCeiling;
 
-        if (justTouchedCeiling && !state.isOnCeiling && (state.isDashing || _dashJustStopped))
+        if (!state.isOnCeiling && !state.isExhausted && !IsBlueFalling
+            && ((justTouchedCeiling && state.isDashing) || (isTouchingCeiling && _dashCeilingGrabTimer > 0f)))
         {
-            state.isOnCeiling = true;
-            RestoreGravity();
-            FlipYSprite(state.isOnCeiling);
+            AttachToCeiling();
         }
 
         if (state.isOnCeiling && (!isTouchingCeiling || state.isExhausted))
             DetachFromCeiling();
 
         wasTouchingCeiling = isTouchingCeiling;
-        _dashJustStopped = false;
+    }
+
+    void AttachToCeiling()
+    {
+        state.isOnCeiling = true;
+        state.isWallSliding = false;
+        _wasWallSliding = false;
+        _dashCeilingGrabTimer = 0f;
+        _dashWallGrabTimer = 0f;
+        _dashWallSnapPending = false;
+        RestoreGravity();
+        FlipYSprite(true);
     }
 
     void DetachFromCeiling()
@@ -942,12 +1013,15 @@ public class PlayerMove : MonoBehaviour
         wallJumpCts?.Cancel();
     }
 
-    // 중력 스케일을 현재 상태(천장/일반)에 맞게 복원한다
+    // 중력 스케일을 현재 상태(벽/천장/일반)에 맞게 복원한다
     public void RestoreGravity()
     {
-        rb.gravityScale = state.isOnCeiling
-            ? state.ceilingGravityScale
-            : state.defaultGravityScale;
+        if (state.isWallSliding)
+            rb.gravityScale = 0f;
+        else
+            rb.gravityScale = state.isOnCeiling
+                ? state.ceilingGravityScale
+                : state.defaultGravityScale;
     }
 
 #if UNITY_EDITOR

@@ -80,6 +80,8 @@ public partial class PlayerDash : MonoBehaviour
         // 몸 크기로 캐스트 (얇은 Raycast + hit.point 목표는 몸 절반이 지형에 박혀 위로 튕겨 나갔음)
         Vector2 target = GetBodyCastTarget(start, dashDirection, greenDashRange);
 
+        state.isOnCeiling = false;
+        playerMove.ResetWallState();
         rb.gravityScale = 0f;
         state.isDashing = true;
         rb.linearVelocity = Vector2.zero;
@@ -135,10 +137,15 @@ public partial class PlayerDash : MonoBehaviour
 
         state.isDashing = false;
         _greenDashing = false;
+
+        // 각 구간 종료 시점에 바로 알려 1·2타에서 벽·천장에 닿아도 대기 시간 없이 즉시 붙도록 함
+        if (!ct.IsCancellationRequested)
+            state.NotifyDashStopped();
     }
 
     void EndGreenCombo()
     {
+        bool wasDashing = state.isDashing || _greenDashing;
         _greenComboStep = 0;
         _greenDashBuffered = false;
         _greenDashing = false;
@@ -149,9 +156,11 @@ public partial class PlayerDash : MonoBehaviour
         if (ani != null) ani.ResetCombo();
 
         state.isDashing = false;
-        state.NotifyDashStopped();
+        if (wasDashing)
+            state.NotifyDashStopped();
         playerMove.RestoreGravity();
         cameraFollow.SetCameraDumping(originalCameraDumping);
-        rb.linearVelocity = Vector2.up * 0.05f;
+        if (!state.isOnCeiling && !state.isWallSliding)
+            rb.linearVelocity = Vector2.up * 0.05f;
     }
 }
