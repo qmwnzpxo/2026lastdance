@@ -28,6 +28,13 @@ Galmuri 7,11,14 / GalmuriMono 7,9,11
 https://github.com/qmwnzpxo/2026lastdance/blob/main/Assets/Licence/SIL%20Open%20Font%20License(OFL)(eg).txt
 저작자 :  Lee Minseo
 라이선스 파일 : SIL Open Font License(OFL)(eg) , SIL Open Font License(OFL)(kr)
+
+Roboto Condensed (Bold)
+라이선스 : Apache License 2.0
+라이선스 전문 : https://github.com/qmwnzpxo/2026lastdance/blob/main/Assets/Licence/Apache%20License%202.0(kr).txt,
+https://github.com/qmwnzpxo/2026lastdance/blob/main/Assets/Licence/Apache%20License%202.0(eg).txt
+저작자 : Google Inc. (Christian Robertson)
+라이선스 파일 : Apache License 2.0(eg), Apache License 2.0(kr)
 ========
 이펙트
 ========

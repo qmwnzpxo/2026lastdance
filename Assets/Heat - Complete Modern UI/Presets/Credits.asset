@@ -68,6 +68,12 @@ MonoBehaviour:
     - "\uC800\uC791\uC790 :  Lee Minseo"
     - "\uB77C\uC774\uC120\uC2A4 \uD30C\uC77C : SIL Open Font License(OFL)(eg) , SIL
       Open Font License(OFL)(kr)"
+    - Roboto Condensed (Bold)
+    - "\uB77C\uC774\uC120\uC2A4 : Apache License 2.0"
+    - "\uB77C\uC774\uC120\uC2A4 \uC804\uBB38 : https://github.com/qmwnzpxo/2026lastdance/blob/main/Assets/Licence/Apache%20License%202.0(kr).txt,
+      https://github.com/qmwnzpxo/2026lastdance/blob/main/Assets/Licence/Apache%20License%202.0(eg).txt"
+    - "\uC800\uC791\uC790 : Google Inc. (Christian Robertson)"
+    - "\uB77C\uC774\uC120\uC2A4 \uD30C\uC77C : Apache License 2.0(eg), Apache License 2.0(kr)"
   - headerTitle: License Effect
     headerTitleKey: CreditsEffect
     items:
