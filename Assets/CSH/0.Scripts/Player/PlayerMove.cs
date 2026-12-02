@@ -303,8 +303,10 @@ public class PlayerMove : MonoBehaviour
 
     private bool _inDialogue;
 
+    // 대화 중이거나 외부 UI가 조작을 잠갔으면(PlayerInputLock) 같은 방식으로 정지
     private static bool IsDialoguePlaying =>
-        DialogueManager.Instance != null && DialogueManager.Instance.PlaybackCts != null;
+        (DialogueManager.Instance != null && DialogueManager.Instance.PlaybackCts != null)
+        || PlayerInputLock.IsLocked;
 
     /// <summary>대화 상태를 갱신하고, 대화 중이면 true. 진입하는 순간 입력·물리를 초기화한다.</summary>
     private bool UpdateDialogueState()

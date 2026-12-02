@@ -23,7 +23,7 @@ public partial class PlayerDash : MonoBehaviour
     [SerializeField] private Vector2 dashBoxSize = new Vector2(1f, 0.4f);
 
     // ── 대쉬 게이지 회복 ─────────────────────
-    [Header("대쉬 게이지 회복 (대쉬 1회 비용 대비 비율)")]
+    [Header("대쉬 게이지 회복 (대쉬 1회 비용 대비 비율, 대쉬 1회당 합계 최대 1회분)")]
     [Tooltip("적 하나를 처음 맞혔을 때 (대쉬 1회당 적 하나에 한 번)")]
     [SerializeField] private float gaugeOnHitRatio = 0.5f;
     [Tooltip("적을 처치했을 때 추가로")]
@@ -237,7 +237,8 @@ public partial class PlayerDash : MonoBehaviour
     /// <summary>대화 상태를 갱신하고, 대화 중이면 true. 진입하는 순간 진행 중인 대시를 끊는다.</summary>
     private bool UpdateDialogueState()
     {
-        bool playing = DialogueManager.Instance != null && DialogueManager.Instance.PlaybackCts != null;
+        bool playing = (DialogueManager.Instance != null && DialogueManager.Instance.PlaybackCts != null)
+                       || PlayerInputLock.IsLocked; // 외부 UI 잠금도 대화와 동일하게 처리
         if (playing && !_inDialogue)
             CancelAllDashes();
         _inDialogue = playing;
@@ -530,10 +531,10 @@ public partial class PlayerDash : MonoBehaviour
             GameObject owner = EnemyOwner(hit);
             // 타격: 이번 대쉬에서 이 적을 처음 맞혔을 때만
             if (_gaugeHitTargets.Add(owner))
-                state.AddDashGauge(state.DashCost * gaugeOnHitRatio);
+                AddDashGaugeCapped(state.DashCost * gaugeOnHitRatio);
             // 처치: 이번 타격으로 죽었으면 추가 지급 (보스 본체는 죽지 않으므로 타격분만 → 무한 대쉬 불가)
             if (IsAnyDead(targets) && _gaugeKillTargets.Add(owner))
-                state.AddDashGauge(state.DashCost * gaugeOnKillRatio);
+                AddDashGaugeCapped(state.DashCost * gaugeOnKillRatio);
         }
 
         if (!dashHitEnemy)
@@ -547,10 +548,24 @@ public partial class PlayerDash : MonoBehaviour
     private readonly HashSet<GameObject> _gaugeHitTargets = new();
     private readonly HashSet<GameObject> _gaugeKillTargets = new();
 
+    // 이번 대쉬에서 이미 회복한 게이지 양. 대쉬 1회당 최대 회복량은 대쉬 1회 비용(DashCost)
+    private float _gaugeGainedThisDash;
+
     void ResetDashGaugeTargets()
     {
         _gaugeHitTargets.Clear();
         _gaugeKillTargets.Clear();
+        _gaugeGainedThisDash = 0f;
+    }
+
+    /// <summary>대쉬 1회에서 회복한 총량이 DashCost를 넘지 않도록 잘라서 지급</summary>
+    void AddDashGaugeCapped(float amount)
+    {
+        float remaining = state.DashCost - _gaugeGainedThisDash;
+        float gain = Mathf.Min(amount, remaining);
+        if (gain <= 0f) return;
+        _gaugeGainedThisDash += gain;
+        state.AddDashGauge(gain);
     }
 
     static bool IsAnyDead(IDamageable[] targets)
