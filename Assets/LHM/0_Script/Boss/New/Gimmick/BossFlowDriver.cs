@@ -108,6 +108,8 @@ namespace UnMachine.Boss
         private bool _isRecordingUnits;
         private int _rewindSession;
         private ulong _randomAtPatternBegin; // 현재 단위를 고른 시점의 BossRandom 상태
+        private Vector3 _unitStartPosition;  // 현재 단위를 고른 시점의 보스 위치 (되감으면 예고부터 다시 하므로 여기서 시작)
+        private bool _hasUnitStartPosition;
 
         /// <summary>참조·설정이 정상이고 컴포넌트가 켜져 있어 루프를 맡을 수 있는지. BossController.Start 에서 확인한다.</summary>
         public bool IsReady => isActiveAndEnabled && _registry != null;
@@ -362,6 +364,15 @@ namespace UnMachine.Boss
         /// </summary>
         public bool TryGetRewindPosition(out Vector3 position)
         {
+            // 예고·공격 중이면 되감을 때 그 단위를 예고부터 다시 한다 → 단위를 시작한 위치에서 다시 (BUG-036: 돌진 도중 위치에서
+            // 돌진을 다시 하던 문제. P1 점프·콤보도 같은 기준이라 공중 위치도 저장되지 않음)
+            BossFlowState state = _machine != null ? _machine.State : BossFlowState.Idle;
+            if (_hasUnitStartPosition && (state == BossFlowState.Telegraph || state == BossFlowState.Attacking))
+            {
+                position = _unitStartPosition;
+                return true;
+            }
+
             position = default;
             return _jumpSlamPattern != null && _jumpSlamPattern.TryGetLaunchPosition(out position);
         }
@@ -413,6 +424,7 @@ namespace UnMachine.Boss
             StopWalking();
             ClearShockwaves();
             _attackPatterns.ForceStopAllPatterns(); // 예고 띠·돌진 연출도 함께 정리
+            _boss.ResetAnimatorToIdle();           // 끊긴 패턴 자세(포격 등)로 굳지 않게 (BUG-037). 걷기 StopWalk 트리거도 지움
 
             // 상태 변경 알림(OnStateChanged)이 저장 당시 단위로 예고 띠·패턴 실행을 하도록 먼저 바꾼다.
             _currentUnit = snapshot.Unit;
@@ -690,6 +702,12 @@ namespace UnMachine.Boss
                 case BossFlowState.Resting:
                     _locomotion.Begin();
                     break;
+                case BossFlowState.Groggy:
+                    // 끊긴 패턴 자세(포격·짓밟기 예고·걷기)로 굳지 않게 (BUG-033·037 과 같은 원인).
+                    // 위 CancelPattern·StopWalking 뒤라 남은 StopWalk 트리거도 함께 지운다.
+                    // Stunned(벽 충돌)는 ChargeStun 애니가 있어 건드리지 않는다.
+                    _boss.ResetAnimatorToIdle();
+                    break;
                 case BossFlowState.PhaseTransition:
                     // Telegraph 에서 끊기면 위 Attacking 정리를 거치지 않으므로 여기서도 취소 (중복 호출 안전).
                     CancelPattern();
@@ -728,6 +746,8 @@ namespace UnMachine.Boss
             }
 
             _randomAtPatternBegin = BossRandom.CaptureState();
+            _unitStartPosition = _boss.transform.position;
+            _hasUnitStartPosition = true;
             if (_isRecordingUnits)
             {
                 _recordedUnits.Add(_currentUnit);

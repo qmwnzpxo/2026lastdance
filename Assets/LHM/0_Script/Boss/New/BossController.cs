@@ -1426,6 +1426,29 @@ public class BossController : MonoBehaviour, IDamageable
         return true;
     }
 
+    /// <summary>
+    /// 끊긴 패턴의 애니 자세를 풀고 Idle 로 되돌린다 (빨강 칩 되감기·페이즈 전환).
+    /// Boss.controller 의 공격 전이는 모두 Idle 에서만 시작하고 `포격`(StopHowitzer)·짓밟기 예고(StompAttack)·Walk(StopWalk) 는
+    /// 해당 트리거로만 빠져나온다 → 패턴이 끊긴 채 두면 그 자세로 굳고 이후 공격 트리거를 받지 못한다 (BUG-033·037).
+    /// 남은 트리거(StopWalk 등)가 다음 전이를 바로 끊지 않게 전부 리셋한다.
+    /// </summary>
+    public void ResetAnimatorToIdle()
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return;
+
+        foreach (AnimatorControllerParameter parameter in animator.parameters)
+        {
+            if (parameter.type == AnimatorControllerParameterType.Trigger)
+                animator.ResetTrigger(parameter.nameHash);
+        }
+
+        if (!PlayAnimatorState(IdleStateName))
+            GameLog.Warn($"[Boss] Animator 에 '{IdleStateName}' 상태가 없어 자세를 되돌리지 못함", this);
+    }
+
+    private const string IdleStateName = "Idle";
+
 
     /// <summary>
     /// 2페이즈 경계 HP 비율 (boss.md 5장 "HP 50% 최초 하회"). 정확히 50%는 1페이즈.
@@ -1956,11 +1979,26 @@ public class BossController : MonoBehaviour, IDamageable
         // 사망 이펙트
         if (deathEffect != null)
         {
-            Instantiate(deathEffect, transform.position, Quaternion.identity);
+            Instantiate(deathEffect, GetBodyCenter(), Quaternion.identity); // 피벗(발밑)이 아니라 몸통 중심 (BUG-032)
         }
 
         // 보스 오브젝트 비활성화
         gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// 몸통 중심 월드 위치. 보스 피벗은 발밑이라 이펙트를 그대로 두면 몸 아래에 터진다.
+    /// 콜라이더가 꺼져 있어도(P1 화면 밖 등) 쓸 수 있게 bounds 대신 오프셋을 변환한다.
+    /// </summary>
+    private Vector3 GetBodyCenter()
+    {
+        if (TryGetComponent(out BoxCollider2D box))
+            return transform.TransformPoint(box.offset);
+
+        if (TryGetComponent(out SpriteRenderer sprite) && sprite.sprite != null)
+            return sprite.bounds.center;
+
+        return transform.position;
     }
 
     /// <summary>
@@ -2030,6 +2068,7 @@ public class BossController : MonoBehaviour, IDamageable
             attackPatterns.ForceStopAllPatterns(); // Charge 관성·facing lock 포함 정리
 
         SetBoosterActive(false);
+        ResetAnimatorToIdle(); // 끊긴 패턴 자세로 굳지 않게 (BUG-033). 부스터 끄기의 StopWalk 트리거도 여기서 지움
         CancelHitInvincibility();
         ClearAllActiveProjectiles();
         SpawnPhaseTransitionEffect(); // 기존 화면 이펙트 유지. 역재생·증기·틴트는 T34
@@ -2384,6 +2423,7 @@ public class BossController : MonoBehaviour, IDamageable
         else
         {
             UnMachine.Boss.BossRandom.RestoreState(snapshot.RandomState);
+            ResetAnimatorToIdle(); // 끊긴 패턴 자세로 굳지 않게 (BUG-037, v2 는 BossFlowDriver.RestoreRewind 에서)
             ChangeState(BossState.Idle);
         }
 
