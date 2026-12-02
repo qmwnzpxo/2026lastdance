@@ -362,10 +362,16 @@ public class PlayerMove : MonoBehaviour
     // ────────────────────────────────────────
     #region 이동
 
+    private float _airRunMul = 1f; // 공중에서 유지할 달리기 속도 배율 (도약 순간 값)
+    private bool _wantsRun;        // Shift 달리기 의도 (방향 입력과 무관, HandlePowerRun에서 갱신)
+
     void ApplyMovement()
     {
         if (state.isWallJumping) return;
-        if ((state.isWallSliding && !state.isGrounded) || state.isOnCeiling || (state.isPowerRun && moveInput != 0))
+        bool inAir = !state.isGrounded && !state.isOnCeiling;
+        // 공중(벽타기 제외)에서는 달리기로 스태미나를 소모하지 않음
+        bool runDrain = state.isPowerRun && moveInput != 0 && (!inAir || state.isWallSliding);
+        if ((state.isWallSliding && !state.isGrounded) || state.isOnCeiling || runDrain)
         {
             float gaugeChange = CustomTime.ScaledFixedDeltaTime(state.category) * (state.isPowerRun ? RunSpeed : 1f);
             state.ModifyGauge(-gaugeChange);
@@ -381,12 +387,28 @@ public class PlayerMove : MonoBehaviour
 
         // 공중에서는 벽 "쪽으로" 미는 이동만 막음 (마찰로 벽에 달라붙는 것 방지).
         // 벽 반대쪽 이동은 허용 → 발판 끝에서 떨어질 때 뒤쪽 벽(발판 옆면)에 걸려 흘러내리지 않음
-        if (!state.isGrounded && !state.isOnCeiling)
+        if (inAir)
         {
             if (state.isTouchingLWall && xMove < 0f) xMove = 0f;
             if (state.isTouchingRWall && xMove > 0f) xMove = 0f;
         }
-        rb.linearVelocity = new Vector2(xMove * (state.isPowerRun ? RunSpeed : 1f), NextVerticalSpeed());
+        // 달리기 속도 배율: 땅·천장에서는 그대로. 공중에서는 도약 순간의 배율만 유지하고 새로 가속하지 않음
+        //  - 달리다 점프/낙하 → 달리기 속도 유지
+        //  - 공중에서 달리기 시작 → 가속 없음
+        //  - 방향키를 놓았다 다시 눌러도 착지까지 유지 (isPowerRun은 방향 입력이 없으면 꺼지므로 Shift 의도로 판단)
+        //  - 공중에서 Shift(달리기)를 끄면 배율을 잃고, 다시 켜도 착지 전까지 복구되지 않음
+        float runMul;
+        if (!inAir)
+        {
+            runMul = state.isPowerRun ? RunSpeed : 1f;
+            _airRunMul = runMul; // 도약 순간 값으로 쓰기 위해 매 프레임 기록
+        }
+        else
+        {
+            if (!_wantsRun || state.isExhausted) _airRunMul = 1f;
+            runMul = _airRunMul;
+        }
+        rb.linearVelocity = new Vector2(xMove * runMul, NextVerticalSpeed());
     }
 
     /// <summary>
@@ -455,6 +477,7 @@ public class PlayerMove : MonoBehaviour
             _runToggled = false;
             wantsRun = Input.GetKey(KeyCode.LeftShift);
         }
+        _wantsRun = wantsRun;
         state.isPowerRun = wantsRun && (moveInput != 0 || verticalInput != 0) && !state.isExhausted;
     }
 
