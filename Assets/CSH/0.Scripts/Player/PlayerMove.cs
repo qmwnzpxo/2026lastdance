@@ -150,7 +150,11 @@ public class PlayerMove : MonoBehaviour
         TryAttachAfterDash();
     }
 
-    private bool _runToggled; // 토글 방식 달리기가 켜져 있는지
+    [Tooltip("옵션: true = 토글 방식, false = 홀드 방식. 바꾸면 옵션 저장값(PlayerPrefs)에도 반영된다")]
+    [SerializeField] private bool _toggleRunMode;
+    [Tooltip("토글 방식 달리기가 현재 켜져 있는지 (홀드 방식에선 항상 꺼짐)")]
+    [SerializeField] private bool _runToggled; // 토글 방식 달리기가 켜져 있는지
+    private bool _syncedToggleRunMode; // 마지막으로 RunSettings와 맞춘 값 (인스펙터 변경 감지용)
 
     // ────────────────────────────────────────
     #region Unity 생명주기
@@ -161,6 +165,7 @@ public class PlayerMove : MonoBehaviour
         state = GetComponent<PlayerState>();
         ani = GetComponent<PlayerAnimation>();
         playerDash = GetComponent<PlayerDash>();
+        _toggleRunMode = _syncedToggleRunMode = RunSettings.ToggleRun; // 프리팹 직렬화 값이 옵션을 덮어쓰지 않도록
 
         var timeScaleReceiver = GetComponent<TimeScaleReceiver>();
         timeScaleReceiver._animator = ani.ani;
@@ -482,10 +487,28 @@ public class PlayerMove : MonoBehaviour
 
         return airborne ? Mathf.Max(y, -maxFallSpeed) : y;
     }
+    /// <summary>
+    /// 인스펙터에서 _toggleRunMode를 바꾸면 RunSettings에 저장하고,
+    /// 옵션 UI 등에서 RunSettings가 바뀌면 인스펙터 값을 따라가게 한다.
+    /// </summary>
+    void SyncToggleRunMode()
+    {
+        if (_toggleRunMode != _syncedToggleRunMode)
+        {
+            RunSettings.ToggleRun = _toggleRunMode; // 인스펙터에서 변경됨
+        }
+        else
+        {
+            _toggleRunMode = RunSettings.ToggleRun; // 외부(옵션 UI)에서 변경됐을 수 있음
+        }
+        _syncedToggleRunMode = _toggleRunMode;
+    }
+
     void HandlePowerRun()
     {
         bool wantsRun;
-        if (RunSettings.ToggleRun)
+        SyncToggleRunMode();
+        if (_toggleRunMode)
         {
             // 토글: Shift를 누를 때마다 전환. 멈춰도 유지되고, 탈진·사망 시 해제
             if (Input.GetKeyDown(KeyCode.LeftShift)) _runToggled = !_runToggled;
