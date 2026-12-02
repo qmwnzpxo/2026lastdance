@@ -565,7 +565,7 @@ public class PlayerMove : MonoBehaviour
         if (state.isDashing || IsBlueFalling || state.isExhausted) return;
 
         CheckCeiling();
-        if (isTouchingCeiling)
+        if (isTouchingCeiling && !IsBlueQTE) // 파랑 QTE 중엔 천장 붙기 보류 (QTE 종료 시 PlayerDash가 붙임)
         {
             AttachToCeiling();
             wasTouchingCeiling = true;
@@ -628,6 +628,8 @@ public class PlayerMove : MonoBehaviour
 
     // 파랑 칩 낙하 강타 중에는 벽붙기 금지
     bool IsBlueFalling => playerDash != null && playerDash.IsBlueFalling;
+    // 파랑 대시 QTE 중에는 천장 붙기 보류
+    bool IsBlueQTE => playerDash != null && playerDash.IsBlueQTEActive;
 
     void HandleWallSlide()
     {
@@ -858,7 +860,7 @@ public class PlayerMove : MonoBehaviour
 
         bool justTouchedCeiling = isTouchingCeiling && !wasTouchingCeiling;
 
-        if (!state.isOnCeiling && !state.isExhausted && !IsBlueFalling
+        if (!state.isOnCeiling && !state.isExhausted && !IsBlueFalling && !IsBlueQTE
             && ((justTouchedCeiling && state.isDashing) || (isTouchingCeiling && _dashCeilingGrabTimer > 0f)))
         {
             AttachToCeiling();
@@ -868,6 +870,22 @@ public class PlayerMove : MonoBehaviour
             DetachFromCeiling();
 
         wasTouchingCeiling = isTouchingCeiling;
+    }
+
+    /// <summary>물리 위치(rb.position) 기준으로 천장 감지를 즉시 갱신하고 결과를 반환</summary>
+    public bool CheckCeilingNow()
+    {
+        CheckCeiling();
+        return isTouchingCeiling;
+    }
+
+    /// <summary>파랑 QTE 종료 시 천장에 바로 붙이기 (CheckCeilingNow로 닿아 있는지 확인한 뒤 호출)</summary>
+    public void AttachCeilingNow()
+    {
+        if (state.isExhausted) return;
+        AttachToCeiling();
+        wasTouchingCeiling = true;
+        rb.linearVelocity = Vector2.zero;
     }
 
     void AttachToCeiling()

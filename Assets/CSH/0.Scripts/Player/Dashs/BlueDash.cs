@@ -106,20 +106,24 @@ public partial class PlayerDash : MonoBehaviour
         var hPlayer = _blueTimePlayer = tmg.Request(TimeCategory.Player, blueQTEStartScale, tag: "BlueQTE");
         var hEnemy = _blueTimeEnemy = tmg.Request(TimeCategory.Enemy, blueQTEStartScale, tag: "BlueQTE");
 
-        float elapsed = 0f;
+        // QTE 시간은 실제 시간 기준 (슬로우·히트스톱 등 타임스케일 영향 없음)
+        float startRealTime = Time.realtimeSinceStartup;
+        bool completed = false;
 
         try
         {
             // 낙하 입력(우클릭/스페이스)은 PlayerDash.HandleDash에서 처리 → 여기선 슬로우 연출만
             // 시작 배율 → 1까지 선형 복귀 (끝날 때 배율이 튀지 않도록 1에서 끝냄)
-            while (elapsed < blueQTEDuration && !ct.IsCancellationRequested)
+            while (!ct.IsCancellationRequested)
             {
+                float elapsed = Time.realtimeSinceStartup - startRealTime;
+                if (elapsed >= blueQTEDuration) break;
                 float scale = Mathf.Lerp(blueQTEStartScale, 1f, elapsed / blueQTEDuration);
                 tmg.SetScale(hPlayer, scale);
                 tmg.SetScale(hEnemy, scale);
-                elapsed += Time.unscaledDeltaTime;
                 await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken: ct);
             }
+            completed = !ct.IsCancellationRequested;
         }
         finally
         {
@@ -127,6 +131,43 @@ public partial class PlayerDash : MonoBehaviour
             tmg.Release(ref hPlayer);
             tmg.Release(ref hEnemy);
         }
+
+        // 취소된 경우(낙하 입력·새 QTE·대시 취소)는 취소한 쪽에서 상태를 정리함 → 새 QTE 상태를 덮지 않도록 여기선 건드리지 않음
+        if (!completed) return;
+
+        // 낙하 입력 없이 QTE가 끝남 → 이제 천장 붙기 허용
+        _blueQTEActive = false;
+        bool hitCeiling = _blueQTEHitCeiling;
+        _blueQTEHitCeiling = false;
+        if (hitCeiling && !IsDestroyed)
+            AttachCeilingAfterBlueQTE();
+    }
+
+    /// <summary>
+    /// QTE 종료 시 천장 붙기. QTE 동안 중력으로 조금 내려왔을 수 있으므로 위쪽 천장까지 몸 크기로 캐스트해서 밀착 후 붙인다.
+    /// </summary>
+    private void AttachCeilingAfterBlueQTE()
+    {
+        if (state.isDashing || _blueFalling || state.isOnCeiling || state.isWallSliding
+            || state.isGrounded || state.currentChip != PlayerChip.blue)
+            return;
+
+        if (!playerMove.CheckCeilingNow())
+        {
+            GetBodyCircle(out Vector2 center, out float radius);
+            Vector2 centerOffset = center - rb.position;
+            RaycastHit2D hit = SolidPhysics.CircleCastBlocking(
+                center, radius, Vector2.up, blueCeilingSnapDistance, playerMove.GroundLayer);
+            if (hit.collider == null || hit.normal.y > -0.5f) return; // 아래를 향한 면(천장)만
+
+            Vector2 snapPos = hit.centroid + hit.normal * BlueSkin - centerOffset;
+            rb.position = snapPos;
+            transform.position = snapPos;
+            if (!playerMove.CheckCeilingNow()) return;
+        }
+
+        _blueAirAfterDash = false;
+        playerMove.AttachCeilingNow();
     }
 
     private void ReleaseBlueTimeScale()
@@ -144,6 +185,8 @@ public partial class PlayerDash : MonoBehaviour
         _blueDashSecondInput = true; // 낙하 중 추가 대시 입력 차단 (BlueSlamLand에서 해제)
 
         _blueQTECts?.Cancel();
+        _blueQTEActive = false;
+        _blueQTEHitCeiling = false;
         ReleaseBlueTimeScale(); // 취소는 다음 프레임에 처리되므로 슬로우는 여기서 즉시 해제
 
         playerMove.ResetWallState();

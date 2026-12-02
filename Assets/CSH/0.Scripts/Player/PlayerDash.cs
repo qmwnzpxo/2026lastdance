@@ -57,6 +57,8 @@ public partial class PlayerDash : MonoBehaviour
     [SerializeField] private float blueQTEDuration = 0.25f;
     [Tooltip("슬로우 시작 배율 (플레이어·적). 지속 시간 동안 1까지 선형으로 올라감")]
     [SerializeField, Range(0f, 1f)] private float blueQTEStartScale = 0.1f;
+    [Tooltip("QTE 동안 천장에서 밀려 내려왔을 때, QTE 종료 시 천장으로 다시 붙여 주는 최대 거리")]
+    [SerializeField] private float blueCeilingSnapDistance = 0.6f;
 
     // ── 공용 설정 ────────────────────────────
     [Header("공용")]
@@ -82,8 +84,13 @@ public partial class PlayerDash : MonoBehaviour
     [SerializeField]private bool _blueDashSecondInput = false; // 대시 도중 재입력 받았는지
     private bool _blueAirAfterDash = false; // 파랑 대시가 끝나고 아직 착지 전 (우클릭/스페이스로 낙하 가능)
 
+    private bool _blueQTEActive = false;   // 파랑 대시 직후 QTE(낙하 입력 대기) 중 → 천장 붙기 보류
+    private bool _blueQTEHitCeiling = false; // 이번 파랑 대시가 천장에 닿은 채 끝났는지 (QTE 종료 시 천장 붙기)
+
     /// <summary>파랑 칩 낙하 강타 진행 중 (PlayerMove에서 벽붙기 금지용)</summary>
     public bool IsBlueFalling => _blueFalling;
+    /// <summary>파랑 대시 QTE 진행 중 (PlayerMove에서 천장 붙기 보류용)</summary>
+    public bool IsBlueQTEActive => _blueQTEActive;
 
     // ── 초록 칩 내부 상태 ────────────────────
     private bool _greenDashing = false; // 초록 칩 대시 모션중
@@ -201,6 +208,8 @@ public partial class PlayerDash : MonoBehaviour
             _greenDashCts = null;
             _blueQTECts = null;
             _blueFallCts = null;
+            _blueQTEActive = false;
+            _blueQTEHitCeiling = false;
         }
     }
     void OnDestroy()
@@ -411,6 +420,9 @@ public partial class PlayerDash : MonoBehaviour
     {
         state.isDashing = false;
         state.StartImmunity(0.06f);
+        // 파랑: QTE가 끝날 때까지 천장 붙기 보류 (NotifyDashStopped → TryAttachAfterDash보다 먼저 세워야 함)
+        bool isBlue = state.currentChip == PlayerChip.blue;
+        if (isBlue) _blueQTEActive = true;
         state.NotifyDashStopped();
         playerMove.RestoreGravity();
         // 핑크: 대시가 한 물리 프레임에 끝나므로 낮은 댐핑을 잠깐 유지했다가 부드럽게 복구
@@ -422,10 +434,10 @@ public partial class PlayerDash : MonoBehaviour
 
         if (!state.isOnCeiling && !state.isWallSliding)
             rb.linearVelocity = Vector2.up * 0.05f;
-        if (state.currentChip == PlayerChip.blue)
+        if (isBlue)
         {
-            if (state.isOnCeiling)
-                return;
+            // 천장에 닿은 채 끝났는지 기록 → QTE가 끝나면 그때 천장에 붙임
+            _blueQTEHitCeiling = playerMove.CheckCeilingNow();
             // isGrounded는 PlayerMove(실행 순서상 뒤)가 갱신하므로 지금은 대시 전 값(땅이면 true)이 남아 있음.
             // 그대로 두면 다음 HandleDash가 "착지함"으로 보고 낙하 입력 창을 바로 닫아 버림 → 대시 직후는 공중으로 취급
             // (실제로 땅에 있으면 PlayerMove.CheckGround가 이번 프레임에 다시 true로 고침)
