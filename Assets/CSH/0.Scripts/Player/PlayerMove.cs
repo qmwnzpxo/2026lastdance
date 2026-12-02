@@ -729,15 +729,25 @@ public class PlayerMove : MonoBehaviour
         RaycastHit2D botHit = SolidPhysics.Raycast(
             botOrigin, new Vector2(dirX, 0f), wallCheckDistance + 0.1f, groundLayer);
 
+        // 벽 위쪽으로 상승 입력 중일 때만 등반 (하강·정지·벽 반대쪽 입력으로는 오르지 않음)
+        // WallVerticalDir: W 또는 벽 방향별 A/D 반전 설정까지 반영한 상승 방향
+        bool climbingUp = WallVerticalDir() > 0;
+        if (!climbingUp) return;
+
         // 허리는 막혀있고, 머리 위는 뚫려있으면 → 모서리 감지
-        if (midHit.collider != null && topHit.collider == null&&(moveInput!=0||verticalInput > 0))
+        if (midHit.collider != null && topHit.collider == null)
         {
             // 벽 슬라이딩 중이 아니면 무시
             if (!state.isWallSliding) return;
             StartClimb(dirX, origin.y+0.5f);
         }
-        else if(botHit.collider != null && midHit.collider != null && topHit.collider == null
-            && (moveInput != 0 || verticalInput != 0))
+        // 이미 탐지 위치(허리)보다 높이 올라와 벽이 발 쪽 레이에만 걸리는 경우 (허리·머리 둘 다 뚫림)
+        // → 벽 모서리가 허리 아래에 있음. 상승 입력이면 그대로 등반
+        else if (midHit.collider == null && topHit.collider == null && state.isWallSliding)
+        {
+            StartClimb(dirX, origin.y + 0.5f);
+        }
+        else if(botHit.collider != null && midHit.collider != null && topHit.collider == null)
         {
             StartClimb(dirX, origin.y);
         }

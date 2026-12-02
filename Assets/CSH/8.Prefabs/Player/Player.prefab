@@ -261,7 +261,7 @@ MonoBehaviour:
   dashSpeed: 100
   dashBoxSize: {x: 1, y: 1}
   redRecordDuration: 5
-  redRecordFPS: 50
+  redRecordFPS: 60
   redSpeedRatio: 4
   redPlaybackEnemyScale: 0.75
   redPlaybackAttackScale: 1.5
@@ -275,6 +275,7 @@ MonoBehaviour:
   blueSlamDamage: 8
   blueQTEDuration: 0.25
   blueQTEStartScale: 0.1
+  blueCeilingSnapDistance: 0.6
   attackBoxSize: {x: 1.1, y: 1.3}
   enemyLayer:
     serializedVersion: 2

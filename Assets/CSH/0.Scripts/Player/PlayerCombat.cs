@@ -150,13 +150,12 @@ public class PlayerCombat : MonoBehaviour
         //_hitEnemiesInAttack.Clear(); // 다음 연타를 위해 바로 클리어
     }
 
-    // 땅(천장) 공격 = 긴 2타 공격(attackSecondHitDelay), 아니면 짧은 공중 공격(attackActiveDuration)
+    // 땅(천장) 공격 여부 (빨강 칩 기록용). 공격 속도는 땅·공중 동일
     private bool IsGroundAttack() => state.isGrounded || state.isOnCeiling;
 
-    /// <param name="groundAttack">null이면 지금 땅 판정으로 결정. 빨강 칩 기록·재생은 기록 값을 넘김</param>
+    /// <param name="groundAttack">빨강 칩 기록·재생 호환용. 땅·공중 공격 속도가 통합돼 현재 길이에는 영향 없음</param>
     private async UniTaskVoid PerformAttack(bool applyHit = true, bool? groundAttack = null)
     {
-        bool ground = groundAttack ?? IsGroundAttack();
         state.isAttacking = true;
         playerMove.SetFacingRight(attackTransform.right.x >= 0f);
 
@@ -168,28 +167,13 @@ public class PlayerCombat : MonoBehaviour
         try
         {
             var timeManager = CustomTimeManager.Instance;
-            if (ground)
-            {
-                for (int i = 0; i < attackRepeatTime; i++)
-                {
-                    float elapsed = 0f;
-                    while (elapsed < attackSecondHitDelay/attackRepeatTime)
-                    {
-                        if (applyHit) ExecuteAttackBox(attackPos, i);
-
-                        await UniTask.WaitForFixedUpdate(cancellationToken: this.destroyCancellationToken);
-                        elapsed += timeManager.PlayerFixedDeltaTime * AttackSpeed;
-                    }
-
-                    _hitEnemiesInAttack.Clear();
-                }
-            }
-            else
+            // 공중 공격도 땅 공격과 같은 속도(attackSecondHitDelay, attackRepeatTime)로 통합
+            for (int i = 0; i < attackRepeatTime; i++)
             {
                 float elapsed = 0f;
-                while (elapsed < attackActiveDuration)
+                while (elapsed < attackSecondHitDelay/attackRepeatTime)
                 {
-                    if (applyHit) ExecuteAttackBox(attackPos);
+                    if (applyHit) ExecuteAttackBox(attackPos, i);
 
                     await UniTask.WaitForFixedUpdate(cancellationToken: this.destroyCancellationToken);
                     elapsed += timeManager.PlayerFixedDeltaTime * AttackSpeed;

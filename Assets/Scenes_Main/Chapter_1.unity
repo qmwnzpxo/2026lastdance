@@ -392800,6 +392800,8 @@ MonoBehaviour:
   target: {fileID: 897091211}
   dashDampingHold: 0.1
   dashDampingRecover: 0.2
+  runDampingScale: 0.4
+  runDampingBlendTime: 0.3
 --- !u!4 &1721746332
 Transform:
   m_ObjectHideFlags: 0
