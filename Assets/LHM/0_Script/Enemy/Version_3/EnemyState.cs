@@ -27,6 +27,8 @@ public class EnemyState : MonoBehaviour, IDamageable
         currentHp = maxHp;
     }
 
+    public bool IsDead => currentHp <= 0;
+
     public virtual void TakeDamage(float damage)
     {
         // 이미 죽은 적은 무시 (Die·OnDeath·비활성화 코루틴 중복 실행 방지)

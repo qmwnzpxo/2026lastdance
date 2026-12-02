@@ -332,6 +332,8 @@ public class BodyDrone : MonoBehaviour, IDamageable
     /// <summary>
     /// 피격 처리
     /// </summary>
+    public bool IsDead => isDead;
+
     public void TakeDamage(float damage)
     {
         if (isDead)

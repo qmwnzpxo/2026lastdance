@@ -44,6 +44,7 @@ public partial class PlayerDash : MonoBehaviour
             cameraFollow.SetCameraDumping(cameraDumpingScale);
             dashHitEnemy = false;
             hitEnemiesInDash.Clear();
+            ResetDashGaugeTargets(); // 대시 + 낙하 강타를 한 번의 대쉬로 취급
 
             state.isDashing = true;
             // 벽에 붙은 채(스프라이트 90° 회전) 시작하면 대시 내내 옆으로 누운 채 모션이 나옴 → 기본 자세로
@@ -260,9 +261,7 @@ public partial class PlayerDash : MonoBehaviour
         foreach (var hit in hits)
         {
             if (hit == null) continue;
-            // 같은 적 판별: 리지드바디가 있으면 그 오브젝트, 없으면 콜라이더 오브젝트 기준
-            GameObject owner = hit.attachedRigidbody != null ? hit.attachedRigidbody.gameObject : hit.gameObject;
-            if (!_blueSlamTargets.Add(owner)) continue;
+            if (!_blueSlamTargets.Add(EnemyOwner(hit))) continue;
             //    ApplyDamage(hit, state.damage * blueSlamDamage);
             OnDashHitEnemy(hit);
         }

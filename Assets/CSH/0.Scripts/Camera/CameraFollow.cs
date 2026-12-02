@@ -59,6 +59,7 @@ public class CameraFollow : MonoBehaviour
     [Tooltip("달리기 시작/종료 시 댐핑이 목표 배율까지 바뀌는 시간 (초)")]
     [SerializeField] private float runDampingBlendTime = 0.3f;
     private PlayerState _playerState;
+    private PlayerMove _playerMove;
     private float _dashDampingScale = 1f; // 대시가 SetCameraDumping으로 지정한 배율
     private float _runDampingScale = 1f;  // 달리기 상태에 따라 부드럽게 변하는 배율
 
@@ -76,6 +77,7 @@ public class CameraFollow : MonoBehaviour
         cmZoom.Follow = target;
         cmGamePlay.Follow = target;
         _playerState = target.GetComponent<PlayerState>();
+        _playerMove = target.GetComponent<PlayerMove>();
 
         cmBrain = mainCamera.GetComponent<CinemachineBrain>();
         _pixelPerfect = mainCamera.GetComponent<PixelPerfectCamera>();
@@ -135,9 +137,19 @@ public class CameraFollow : MonoBehaviour
         ZoomCamera(cmZoom.Lens.OrthographicSize, targetOrtho, zoomDuration);
     }
 
+    private bool _introZoomSuppressed = false;
+
+    /// <summary>
+    /// 씬 시작 인트로 줌을 건너뛴다. 이어하기로 락다운을 복원할 때(LockdownRoom.RestoreLockdown) 호출.
+    /// 인트로 줌이 끝나면서 cmZoom을 꺼 버려 락다운 카메라 고정이 풀리는 것 방지.
+    /// </summary>
+    public void SuppressIntroZoom() => _introZoomSuppressed = true;
+
     async UniTask startWhenZoom()
     {
+        if (_introZoomSuppressed) return;
         await UniTask.Delay(50, cancellationToken:this.destroyCancellationToken);
+        if (_introZoomSuppressed || _isLockdown) return;
         Debug.Log("zoomStart");
         ZoomCamera(fromOrtho, toOrtho, duration);
 
@@ -253,7 +265,11 @@ public class CameraFollow : MonoBehaviour
     /// </summary>
     private void UpdateRunDamping()
     {
-        bool running = _playerState != null && _playerState.isPowerRun;
+        // 실제 이동 속도 기준: 공중에서는 도약 때 유지한 달리기 속도가 있을 때만 달리기 댐핑
+        // (방향키를 놓아도 속도가 유지되면 카메라도 계속 빠르게 따라가고, 공중에서 새로 켠 달리기엔 반응하지 않음)
+        bool running = _playerMove != null
+            ? _playerMove.IsRunSpeedActive
+            : _playerState != null && _playerState.isPowerRun;
         float targetScale = running ? runDampingScale : 1f;
         if (Mathf.Approximately(_runDampingScale, targetScale)) return;
 

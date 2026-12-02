@@ -84,6 +84,7 @@ public static class SectionSave
         data.sectionName = "";
         data.sectionPlayer = new SectionPlayerState();
         data.carriedPlayer = new SectionPlayerState();
+        data.sectionLockdown = "";
         mgr.Save(data);
         Debug.Log("[SectionSave] 구역 저장 초기화");
     }
@@ -131,6 +132,10 @@ public static class SectionSave
             // 저장 시점의 HP·게이지·칩 복원 (PlayerState.Awake의 InitState 이후라 덮어쓰기 안전)
             player.RestoreSectionState(data.sectionPlayer);
 
+            // 저장 시점에 락다운 중이었으면 다시 건다
+            // (저장 SpawnPoint가 락다운 트리거 안쪽이라 트리거를 다시 밟지 않아 카메라 고정·게이트가 풀리던 문제)
+            RestoreLockdown(scene, data.sectionLockdown);
+
             // 넘겨받기 전에 이어하기로 돌아온 경우: 남아 있는 상태는 버림
             if (data.carriedPlayer.valid)
             {
@@ -148,6 +153,7 @@ public static class SectionSave
             data.sectionScene = scene.name;
             data.sectionName = "";
             data.sectionPlayer = player.CaptureSectionState();
+            data.sectionLockdown = "";
             mgr.Save(data);
         }
 
@@ -242,8 +248,44 @@ public static class SectionSave
         data.sectionScene = sceneName;
         data.sectionName = sectionName;
         data.sectionPlayer = player.CaptureSectionState();
+        // 지금 락다운 중이면 그 방도 함께 저장 → 이어하기 때 락다운 유지
+        var room = LockdownRoom.Current;
+        data.sectionLockdown = room != null && room.gameObject.scene.name == sceneName ? room.ScenePath : "";
         mgr.Save(data);
-        Debug.Log($"[SectionSave] 구역 저장: {sceneName} / {sectionName}");
+        Debug.Log($"[SectionSave] 구역 저장: {sceneName} / {sectionName}"
+                  + (string.IsNullOrEmpty(data.sectionLockdown) ? "" : $" (락다운: {data.sectionLockdown})"));
+    }
+
+    /// <summary>락다운이 정상 종료됐을 때 호출. 저장된 락다운이 이 방이면 지워서, 이어하기 때 다시 걸리지 않게 한다.</summary>
+    internal static void OnLockdownCleared(LockdownRoom room)
+    {
+        var mgr = SaveManager.GetOrCreate();
+        var data = mgr.Load();
+        if (string.IsNullOrEmpty(data.sectionLockdown)) return;
+        if (data.sectionScene != room.gameObject.scene.name || data.sectionLockdown != room.ScenePath) return;
+
+        data.sectionLockdown = "";
+        mgr.Save(data);
+        Debug.Log($"[SectionSave] 락다운 클리어 → 저장된 락다운 해제: {room.ScenePath}");
+    }
+
+    private static void RestoreLockdown(Scene scene, string path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+
+        foreach (var room in Object.FindObjectsByType<LockdownRoom>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (room.gameObject.scene != scene || room.ScenePath != path) continue;
+            if (!room.isActiveAndEnabled)
+            {
+                Debug.LogWarning($"[SectionSave] 저장된 락다운 '{path}'이 비활성 상태라 복원하지 않습니다.");
+                return;
+            }
+            room.RestoreLockdown();
+            Debug.Log($"[SectionSave] 락다운 복원: {path}");
+            return;
+        }
+        Debug.LogWarning($"[SectionSave] 저장된 락다운 '{path}'을 {scene.name}에서 찾지 못했습니다.");
     }
 
     #endregion

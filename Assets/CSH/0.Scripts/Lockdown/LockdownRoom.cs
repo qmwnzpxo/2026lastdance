@@ -35,6 +35,21 @@ public class LockdownRoom : MonoBehaviour
     private CameraFollow _cameraFollow;
     private CancellationTokenSource _cts;
 
+    /// <summary>지금 락다운 중인 방 (없으면 null). 구역 저장 시 함께 저장된다.</summary>
+    public static LockdownRoom Current { get; private set; }
+
+    /// <summary>씬 안에서 이 방을 찾기 위한 계층 경로 (저장 키). 예: "Grid_levels/1-3-L/LockdownRoom"</summary>
+    public string ScenePath
+    {
+        get
+        {
+            var sb = new System.Text.StringBuilder(name);
+            for (var t = transform.parent; t != null; t = t.parent)
+                sb.Insert(0, t.name + "/");
+            return sb.ToString();
+        }
+    }
+
     // ────────────────────────────────────────
     #region Unity 생명주기
 
@@ -55,6 +70,7 @@ public class LockdownRoom : MonoBehaviour
     // 종료/씬 이동시 원활한 흐름을 위한 작업
     private void OnDestroy()
     {
+        if (Current == this) Current = null;
         UnsubscribeAll();
         _cts?.Cancel();
         _cts?.Dispose();
@@ -65,9 +81,12 @@ public class LockdownRoom : MonoBehaviour
     // ────────────────────────────────────────
     #region 락다운 시작 / 종료
     // 락다운을 시작한다
-    private void StartLockdown()
+    private void StartLockdown() => StartLockdown(zoomDuration);
+
+    private void StartLockdown(float cameraDuration)
     {
         _isLocked = true;
+        Current = this;
         SetGatesActive(true);
 
         GetComponent<Collider2D>().enabled = false; // 재입장 방지
@@ -78,16 +97,40 @@ public class LockdownRoom : MonoBehaviour
             ActivateEnemies();
             return;
         }
-        _cameraFollow.StartLockdown(_roomCenter,_lockdownOrthoSize, zoomDuration);
+        _cameraFollow.StartLockdown(_roomCenter,_lockdownOrthoSize, cameraDuration);
 
         ActivateEnemies();
+    }
+
+    /// <summary>
+    /// 이어하기로 씬이 열릴 때(SectionSave) 저장 시점에 락다운 중이었으면 호출.
+    /// 트리거 진입 없이 락다운을 다시 건다. 적은 씬 초기 상태(전원 생존)로 다시 나온다.
+    /// </summary>
+    public void RestoreLockdown()
+    {
+        if (_isLocked) return;
+        // 씬 시작 인트로 줌이 cmZoom을 가져가 락다운 카메라를 덮지 않도록 미리 막아 둔다
+        _cameraFollow.SuppressIntroZoom();
+        RestoreLockdownAsync(destroyCancellationToken).Forget();
+    }
+
+    private async UniTaskVoid RestoreLockdownAsync(CancellationToken ct)
+    {
+        // sceneLoaded 시점은 CameraFollow.Start(cmZoom 비활성화) 전 → Start가 끝난 뒤 시작해야 카메라가 유지됨
+        if (await UniTask.Yield(PlayerLoopTiming.PostLateUpdate, ct).SuppressCancellationThrow()) return;
+        if (_isLocked || !isActiveAndEnabled) return; // 그 사이 트리거로 이미 걸렸으면 무시
+        StartLockdown(0f); // 이어하기는 줌 연출 없이 바로 고정
     }
 
     // 락다운을 종료한다 (정상 흐름)
     private void EndLockdown()
     {
+        bool wasLocked = _isLocked;
         _isLocked = false;
+        if (Current == this) Current = null;
         SetGatesActive(false);
+        // 방을 클리어했으면 저장된 락다운도 해제 (클리어 후 구역 저장 전에 껐다 켜도 다시 걸리지 않도록)
+        if (wasLocked) SectionSave.OnLockdownCleared(this);
         _cameraFollow.EndLockdown(zoomDuration);
 
         // 재 입장 방지
@@ -153,6 +196,7 @@ public class LockdownRoom : MonoBehaviour
     {
         UnsubscribeAll();
         _isLocked = false;
+        if (Current == this) Current = null;
         SetGatesActive(false);
 
         for (int i = 0; i < _enemyObjects.Count; i++)

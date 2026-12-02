@@ -247,6 +247,15 @@ public class PlayerMove : MonoBehaviour
             return;
         }
 
+        // 히트스탑 중: TimeScaleReceiver가 Rigidbody를 묶어 두고(속도 0) 끝나면 속도째 복원한다.
+        // 이 동안 속도를 다시 쓰거나 튕김 방지 기준(_airVelYGuard)을 0 근처로 기록하면,
+        // 복원된 점프 상승 속도를 "충돌로 튕긴 것"으로 보고 잘라 버려 상승이 되다 만다 → 아무것도 하지 않음
+        if (CustomTimeManager.Instance != null && CustomTimeManager.Instance.IsHitstopActive)
+        {
+            _airVelYGuard = float.NaN;
+            return;
+        }
+
         bool skipAutoFlip = state.isAttacking || state.isDashing;
 
         if (!skipAutoFlip)
@@ -365,15 +374,27 @@ public class PlayerMove : MonoBehaviour
     private float _airRunMul = 1f; // 공중에서 유지할 달리기 속도 배율 (도약 순간 값)
     private bool _wantsRun;        // Shift 달리기 의도 (방향 입력과 무관, HandlePowerRun에서 갱신)
 
+    /// <summary>
+    /// 실제로 달리기 속도가 적용 중인지 (카메라 추적용).
+    /// 땅·천장·벽타기: isPowerRun 그대로 / 공중: 도약 때 유지한 달리기 배율이 남아 있을 때만
+    /// </summary>
+    public bool IsRunSpeedActive =>
+        IsInAir && !state.isWallSliding ? _airRunMul > 1f : state.isPowerRun;
+
+    // 땅·천장 어디에도 서 있지 않음 (벽타기 중도 포함)
+    bool IsInAir => !state.isGrounded && !state.isOnCeiling;
+    // 달리기 중이면 RunSpeed, 아니면 1
+    float PowerRunMul => state.isPowerRun ? RunSpeed : 1f;
+
     void ApplyMovement()
     {
         if (state.isWallJumping) return;
-        bool inAir = !state.isGrounded && !state.isOnCeiling;
-        // 공중(벽타기 제외)에서는 달리기로 스태미나를 소모하지 않음
-        bool runDrain = state.isPowerRun && moveInput != 0 && (!inAir || state.isWallSliding);
+        bool inAir = IsInAir;
+        // 벽타기·천장 붙기는 항상 소모. 달리기는 땅에서만 소모 (공중에서는 스태미나 소모 없음)
+        bool runDrain = state.isPowerRun && moveInput != 0 && !inAir;
         if ((state.isWallSliding && !state.isGrounded) || state.isOnCeiling || runDrain)
         {
-            float gaugeChange = CustomTime.ScaledFixedDeltaTime(state.category) * (state.isPowerRun ? RunSpeed : 1f);
+            float gaugeChange = CustomTime.ScaledFixedDeltaTime(state.category) * PowerRunMul;
             state.ModifyGauge(-gaugeChange);
         }
         else
@@ -400,7 +421,7 @@ public class PlayerMove : MonoBehaviour
         float runMul;
         if (!inAir)
         {
-            runMul = state.isPowerRun ? RunSpeed : 1f;
+            runMul = PowerRunMul;
             _airRunMul = runMul; // 도약 순간 값으로 쓰기 위해 매 프레임 기록
         }
         else
@@ -493,7 +514,7 @@ public class PlayerMove : MonoBehaviour
         float targetSlideSpeed = dir > 0 ? -wallSlideSpeedUp
                                : dir < 0 ? -wallSlideSpeedDown
                                : 0f;
-        targetSlideSpeed *= state.isPowerRun ? RunSpeed : 1f;
+        targetSlideSpeed *= PowerRunMul;
 
         rb.linearVelocity = new Vector2(rb.linearVelocity.x, targetSlideSpeed * (state.isPowerRun?1f:runSpeed));
     }
@@ -590,9 +611,7 @@ public class PlayerMove : MonoBehaviour
         CheckCeiling();
         if (isTouchingCeiling && !IsBlueQTE) // 파랑 QTE 중엔 천장 붙기 보류 (QTE 종료 시 PlayerDash가 붙임)
         {
-            AttachToCeiling();
-            wasTouchingCeiling = true;
-            rb.linearVelocity = Vector2.zero;
+            AttachCeilingNow();
             return;
         }
 
@@ -714,9 +733,8 @@ public class PlayerMove : MonoBehaviour
     #region 벽 끝 자동 등반
     /// <summary>
     /// 벽 슬라이딩 중 벽 상단 모서리를 감지하면 자동으로 등반 시작.
-    /// 감지 원리:
-    ///   - 플레이어 허리 높이에서 벽 방향으로 Raycast → 벽이 있으면 아직 벽 중간
-    ///   - 플레이어 머리 높이에서 같은 방향으로 Raycast → 벽이 없으면 "모서리 발견"
+    /// 감지 원리: 벽에 붙어 있는데(CheckWall) 머리 위 높이에서 벽 방향으로 쏜 Raycast가 비어 있으면 "모서리 발견".
+    /// 허리 높이 벽 유무는 보지 않음 → 이미 허리보다 높이 올라와 벽이 발 쪽에만 걸려 있어도 등반
     /// </summary>
     void HandleClimbEdge()
     {
@@ -728,52 +746,23 @@ public class PlayerMove : MonoBehaviour
             return;
         }
 
-        // 대쉬 중·파랑 낙하 중 무시
-        if (state.isDashing || IsBlueFalling) return;
+        // 대쉬 중·파랑 낙하 중·벽 슬라이딩 아님(벽 터치 없음 포함) → 무시
+        if (state.isDashing || IsBlueFalling || !state.isWallSliding) return;
 
-        bool touchingRight = state.isTouchingRWall;
-        bool touchingLeft = state.isTouchingLWall;
-        if (!touchingRight && !touchingLeft) return;
+        // 벽 위쪽으로 상승 입력 중일 때만 등반 (하강·정지·벽 반대쪽 입력으로는 오르지 않음)
+        // WallVerticalDir: W 또는 벽 방향별 A/D 반전 설정까지 반영한 상승 방향
+        if (WallVerticalDir() <= 0) return;
 
-        float dirX = touchingRight ? 1f : -1f;
+        float dirX = state.isTouchingRWall ? 1f : -1f;
         Vector2 origin = rb.position;
 
-        // 허리 높이(현재 위치)에서 벽 방향으로 쏴서 벽이 있는지 확인
-        Vector2 midOrigin = origin + Vector2.up * (-_climbEdgeCheckDist/2f);
-        RaycastHit2D midHit = SolidPhysics.Raycast(
-            midOrigin, new Vector2(dirX, 0f), wallCheckDistance + 0.1f, groundLayer);
-
-        // 머리 위(_climbEdgeCheckDist만큼) 높이에서 같은 방향으로 쏴서 벽이 없으면 모서리
+        // 머리 위(_climbEdgeCheckDist만큼) 높이에서 벽 방향으로 쏴서 벽이 없으면 모서리
         Vector2 topOrigin = origin + Vector2.up * _climbEdgeCheckDist;
         RaycastHit2D topHit = SolidPhysics.Raycast(
             topOrigin, new Vector2(dirX, 0f), wallCheckDistance + 0.1f, groundLayer);
 
-        Vector2 botOrigin = origin + Vector2.up * (-_climbEdgeCheckDist / 0.9f);
-        RaycastHit2D botHit = SolidPhysics.Raycast(
-            botOrigin, new Vector2(dirX, 0f), wallCheckDistance + 0.1f, groundLayer);
-
-        // 벽 위쪽으로 상승 입력 중일 때만 등반 (하강·정지·벽 반대쪽 입력으로는 오르지 않음)
-        // WallVerticalDir: W 또는 벽 방향별 A/D 반전 설정까지 반영한 상승 방향
-        bool climbingUp = WallVerticalDir() > 0;
-        if (!climbingUp) return;
-
-        // 허리는 막혀있고, 머리 위는 뚫려있으면 → 모서리 감지
-        if (midHit.collider != null && topHit.collider == null)
-        {
-            // 벽 슬라이딩 중이 아니면 무시
-            if (!state.isWallSliding) return;
-            StartClimb(dirX, origin.y+0.5f);
-        }
-        // 이미 탐지 위치(허리)보다 높이 올라와 벽이 발 쪽 레이에만 걸리는 경우 (허리·머리 둘 다 뚫림)
-        // → 벽 모서리가 허리 아래에 있음. 상승 입력이면 그대로 등반
-        else if (midHit.collider == null && topHit.collider == null && state.isWallSliding)
-        {
+        if (topHit.collider == null)
             StartClimb(dirX, origin.y + 0.5f);
-        }
-        else if(botHit.collider != null && midHit.collider != null && topHit.collider == null)
-        {
-            StartClimb(dirX, origin.y);
-        }
     }
 
     void StartClimb(float dirX, float currentY)
@@ -912,7 +901,7 @@ public class PlayerMove : MonoBehaviour
         return isTouchingCeiling;
     }
 
-    /// <summary>파랑 QTE 종료 시 천장에 바로 붙이기 (CheckCeilingNow로 닿아 있는지 확인한 뒤 호출)</summary>
+    /// <summary>천장에 즉시 붙이고 정지 (대시 종료 직후·파랑 QTE 종료 시). 천장에 닿아 있는지 확인한 뒤 호출</summary>
     public void AttachCeilingNow()
     {
         if (state.isExhausted) return;

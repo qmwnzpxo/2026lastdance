@@ -19,14 +19,12 @@ public partial class PlayerDash : MonoBehaviour
         GreenDashComboRoutine(_greenDashCts.Token).Forget();
     }
 
-    // 이번 초록 콤보에서 이미 대시 게이지를 준 적 (같은 적을 3타 모두 맞혀도 게이지는 한 번만)
-    private readonly HashSet<GameObject> _greenGaugeTargets = new();
-
     private async UniTaskVoid GreenDashComboRoutine(CancellationToken ct)
     {
         _greenComboStep = 0;
         _greenDashBuffered = false;
-        _greenGaugeTargets.Clear(); // 새 콤보 시작 → 게이지 지급 기록 초기화
+        // 새 콤보 시작 → 게이지 지급 기록 초기화 (같은 적을 3타 모두 맞혀도 타격 게이지는 한 번만)
+        ResetDashGaugeTargets();
 
         try
         {
@@ -113,14 +111,7 @@ public partial class PlayerDash : MonoBehaviour
                     if (h.collider != null && !hitThisDash.Contains(h.collider))
                     {
                         hitThisDash.Add(h.collider);
-                        // 콤보(3연타) 전체에서 적 하나당 게이지는 한 번만 회복
-                        // 같은 적의 콜라이더가 여러 개여도 한 번만: 리지드바디가 있으면 그 오브젝트 기준
-                        GameObject owner = h.collider.attachedRigidbody != null
-                            ? h.collider.attachedRigidbody.gameObject
-                            : h.collider.gameObject;
-                        if (_greenGaugeTargets.Add(owner))
-                            state.AddDashGauge(state.DashCost); // 대쉬 게이지 회복
-                        //ApplyDamage(h.collider, state.damage * dashDamage);
+                        // 데미지 + 게이지(타격/처치) 지급은 OnDashHitEnemy에서
                         OnDashHitEnemy(h.collider);
                     }
                 }
@@ -154,7 +145,7 @@ public partial class PlayerDash : MonoBehaviour
         _greenComboStep = 0;
         _greenDashBuffered = false;
         _greenDashing = false;
-        _greenGaugeTargets.Clear(); // 파괴된 적 참조를 들고 있지 않도록
+        ResetDashGaugeTargets(); // 파괴된 적 참조를 들고 있지 않도록
 
         // 씬 전환으로 파괴된 뒤 취소 처리가 다음 FixedUpdate에 도착하면 rb·카메라가 이미 없음
         if (IsDestroyed) return;

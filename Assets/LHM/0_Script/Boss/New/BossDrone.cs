@@ -407,6 +407,8 @@ public class BossDrone : MonoBehaviour, IDamageable
     /// <summary>
     /// 피격 처리
     /// </summary>
+    public bool IsDead => currentState == DroneState.Dead;
+
     public void TakeDamage(float damage)
     {
         if (currentState == DroneState.Dead)

@@ -21,6 +21,13 @@ public partial class PlayerDash : MonoBehaviour
     [SerializeField] private float dashDamage = 5f;
     [SerializeField] private float dashSpeed = 50f;
     [SerializeField] private Vector2 dashBoxSize = new Vector2(1f, 0.4f);
+
+    // ── 대쉬 게이지 회복 ─────────────────────
+    [Header("대쉬 게이지 회복 (대쉬 1회 비용 대비 비율)")]
+    [Tooltip("적 하나를 처음 맞혔을 때 (대쉬 1회당 적 하나에 한 번)")]
+    [SerializeField] private float gaugeOnHitRatio = 0.5f;
+    [Tooltip("적을 처치했을 때 추가로")]
+    [SerializeField] private float gaugeOnKillRatio = 0.5f;
     // ── 빨강 칩 설정 ─────────────────────────
     [Header("빨강 칩 - 프로-모션")]
     [SerializeField] private float redRecordDuration = 5f;
@@ -411,6 +418,7 @@ public partial class PlayerDash : MonoBehaviour
 
         dashHitEnemy = false;
         hitEnemiesInDash.Clear();
+        ResetDashGaugeTargets();
 
         rb.linearVelocity = Vector2.zero;
         state.isDashing = true;
@@ -500,20 +508,57 @@ public partial class PlayerDash : MonoBehaviour
         }
     }
 
+    /// <summary>같은 적 판별용 오브젝트: 리지드바디가 있으면 그 오브젝트, 없으면 콜라이더 오브젝트 (적 하나에 콜라이더가 여러 개여도 하나로)</summary>
+    static GameObject EnemyOwner(Collider2D col) =>
+        col.attachedRigidbody != null ? col.attachedRigidbody.gameObject : col.gameObject;
+
     void OnDashHitEnemy(Collider2D hit)
     {
         if (hit == null) return;
         hitEnemiesInDash.Add(hit);
+
+        var targets = hit.GetComponents<IDamageable>();
+        bool wasDead = IsAnyDead(targets);
+
         float damage = state.damage * dashDamage;
         ApplyDamage(hit, damage);
         Debug.Log($"대쉬 공격 적중: {hit.name}");
 
+        // 게이지는 적(enemy 레이어)만. 탄환 등은 제외
+        if (!wasDead && ((1 << hit.gameObject.layer) & enemyLayer) != 0)
+        {
+            GameObject owner = EnemyOwner(hit);
+            // 타격: 이번 대쉬에서 이 적을 처음 맞혔을 때만
+            if (_gaugeHitTargets.Add(owner))
+                state.AddDashGauge(state.DashCost * gaugeOnHitRatio);
+            // 처치: 이번 타격으로 죽었으면 추가 지급 (보스 본체는 죽지 않으므로 타격분만 → 무한 대쉬 불가)
+            if (IsAnyDead(targets) && _gaugeKillTargets.Add(owner))
+                state.AddDashGauge(state.DashCost * gaugeOnKillRatio);
+        }
+
         if (!dashHitEnemy)
         {
             dashHitEnemy = true;
-            state.AddDashGauge(state.dashGaugePerDash);
             HitstopManager.Instance.TriggerHitstop();
         }
+    }
+
+    // 이번 대쉬(초록은 콤보 전체, 파랑은 대시+강타)에서 게이지를 준 적 → 같은 적 중복 지급 방지
+    private readonly HashSet<GameObject> _gaugeHitTargets = new();
+    private readonly HashSet<GameObject> _gaugeKillTargets = new();
+
+    void ResetDashGaugeTargets()
+    {
+        _gaugeHitTargets.Clear();
+        _gaugeKillTargets.Clear();
+    }
+
+    static bool IsAnyDead(IDamageable[] targets)
+    {
+        if (targets == null) return false;
+        foreach (var t in targets)
+            if (t != null && t.IsDead) return true;
+        return false;
     }
     #endregion
     // ────────────────────────────────────────
