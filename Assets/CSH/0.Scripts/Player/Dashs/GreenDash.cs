@@ -76,11 +76,14 @@ public partial class PlayerDash : MonoBehaviour
 
         dashDirection = GetMouseDirection();
         cameraFollow.SetCameraDumping(cameraDumpingScale);
-        playerMove.SetFacingRight(dashDirection.x >= 0f);
 
         Vector2 start = rb.position;
         // 몸 크기로 캐스트 (얇은 Raycast + hit.point 목표는 몸 절반이 지형에 박혀 위로 튕겨 나갔음)
-        Vector2 target = GetBodyCastTarget(start, dashDirection, greenDashRange);
+        // 출발하자마자 바닥·벽에 막히면 그 면을 따라 미끄러지는 방향으로 바뀜 → 바라보는 방향은 그 뒤에 정함
+        Vector2 target = GetSlidingDashTarget(start, ref dashDirection, greenDashRange);
+        playerMove.SetFacingRight(dashDirection.x >= 0f);
+
+        Vector2 greenBoxSize = attackBoxSize + Vector2.one * 0.1f * _greenComboStep;
 
         state.isOnCeiling = false;
         playerMove.ResetWallState();
@@ -93,6 +96,16 @@ public partial class PlayerDash : MonoBehaviour
         float traveled = 0f;
         float dist = Vector2.Distance(start, target);
 
+        // 제자리 돌진(바로 아래 바닥 조준 등): 이동 루프가 돌지 않아 판정이 없으므로 몸 주변만 판정
+        if (dist <= 0.001f)
+        {
+            foreach (var c in Physics2D.OverlapBoxAll(start, greenBoxSize, 0f, enemyLayer))
+            {
+                if (c != null && hitThisDash.Add(c))
+                    OnDashHitEnemy(c);
+            }
+        }
+
         while (!ct.IsCancellationRequested && traveled < dist)
         {
             Vector2 cur = rb.position;
@@ -104,7 +117,7 @@ public partial class PlayerDash : MonoBehaviour
             if (sweepDist > 0f)
             {
                 var hits = Physics2D.BoxCastAll(
-                    cur, attackBoxSize + Vector2.one * 0.1f * _greenComboStep, 0f,
+                    cur, greenBoxSize, 0f,
                     sweepDir.normalized, sweepDist, enemyLayer);
                 foreach (var h in hits)
                 {

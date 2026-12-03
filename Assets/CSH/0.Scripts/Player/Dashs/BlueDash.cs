@@ -50,7 +50,7 @@ public partial class PlayerDash : MonoBehaviour
             // 벽에 붙은 채(스프라이트 90° 회전) 시작하면 대시 내내 옆으로 누운 채 모션이 나옴 → 기본 자세로
             playerMove.ResetSpritePose();
             playerMove.SetFacingRight(dashDirection.x >= 0f);
-            ani.BlueDash(); // 낙섬 모션
+            ani.Dash(); // 상승 대시는 핑크 대시 모션 (파랑 칩이면 isDash_Pink). 낙섬 모션은 낙하 시작(TriggerBlueFall)에서
             rb.linearVelocity = dashDirection * dashSpeed;
         }
     }
@@ -191,6 +191,7 @@ public partial class PlayerDash : MonoBehaviour
         ReleaseBlueTimeScale(); // 취소는 다음 프레임에 처리되므로 슬로우는 여기서 즉시 해제
 
         playerMove.ResetWallState();
+        ani.BlueDash(); // 낙섬 모션 (낙하 강타)
         StartBlueFall();
     }
 

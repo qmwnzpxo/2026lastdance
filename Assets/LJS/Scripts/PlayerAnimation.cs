@@ -107,7 +107,10 @@ public class PlayerAnimation : MonoBehaviour
 
     public void BlueDash()
     {
-        if (HasAnimator()) ani.SetTrigger("isDash_Blue");
+        if (!HasAnimator()) return;
+        // 상승 대시(isDash_Pink) 트리거가 아직 소비되지 않았으면 낙섬 모션 뒤에 핑크 모션이 다시 나오므로 지움
+        ani.ResetTrigger("isDash_Pink");
+        ani.SetTrigger("isDash_Blue");
     }
 
     public void Death()

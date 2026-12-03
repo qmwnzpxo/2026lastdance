@@ -86,6 +86,11 @@ public partial class PlayerDash : MonoBehaviour
     private Vector2 dashOrigin;
     private readonly HashSet<Collider2D> hitEnemiesInDash = new HashSet<Collider2D>();
 
+    // 출발 직후 이 거리 안에서 막히면 면을 따라 미끄러지는 방향으로 재계산
+    private const float SlideBlockDistance = 0.05f;
+    // 미끄러지는 성분이 이보다 작으면 (면과 거의 수직) 재계산하지 않음 (조준 방향이 면의 수직 방향과 약 6° 이내)
+    private const float MinSlideSqr = 0.01f;
+
     // ── 파랑 칩 내부 상태 ────────────────────
     [SerializeField]private bool _blueFalling = false; // 낙하 강타 진행 중
     [SerializeField]private bool _blueDashSecondInput = false; // 대시 도중 재입력 받았는지
@@ -343,8 +348,8 @@ public partial class PlayerDash : MonoBehaviour
             if (state.DashGauge < state.DashCost) return;
 
             playerMove.ResetWallState();
-            // 파랑은 ExecuteBlueDash에서 isDash_Blue를 따로 건다.
-            // 여기서 ani.Dash()까지 부르면 isDash_Pink 트리거가 같이 걸려 낙섬 모션이 핑크 모션과 섞여 깨짐
+            // 파랑은 ExecuteBlueDash에서 상승 모션(isDash_Pink)을, 낙하 시작에서 낙섬 모션(isDash_Blue)을 따로 건다.
+            // 게이지 부족으로 ExecuteBlueDash가 대시를 안 하면 모션도 나오지 않도록 여기서는 부르지 않음
             if (state.currentChip != PlayerChip.blue)
                 ani.Dash();
 
@@ -398,7 +403,7 @@ public partial class PlayerDash : MonoBehaviour
 
         // 대기(0.06초) 동안 움직였을 수 있으므로 현재 위치 기준으로 목표 계산
         Vector2 origin = rb.position;
-        dashTargetPosition = GetBodyCastTarget(origin, dashDirection, dashRange);
+        dashTargetPosition = GetSlidingDashTarget(origin, ref dashDirection, dashRange);
 
         //if (state.TryUseDashGauge(state.DashCost))
         TriggerDash(origin);
@@ -484,7 +489,20 @@ public partial class PlayerDash : MonoBehaviour
     {
         Vector2 dir = to - from;
         float distance = dir.magnitude;
-        if (distance <= 0f) return;
+
+        // 제자리 대시(바로 아래 바닥 조준 등): 캐스트할 경로가 없으므로 몸 주변만 판정
+        if (distance <= 0.001f)
+        {
+            Collider2D[] overlaps = col is CircleCollider2D c
+                ? Physics2D.OverlapCircleAll(from, c.radius, combined)
+                : Physics2D.OverlapBoxAll(from, attackBoxSize, 0f, combined);
+            foreach (Collider2D o in overlaps)
+            {
+                if (o != null && !hitEnemiesInDash.Contains(o))
+                    OnDashHitEnemy(o);
+            }
+            return;
+        }
 
         dir /= distance;
         RaycastHit2D[] hits = null;
@@ -586,12 +604,33 @@ public partial class PlayerDash : MonoBehaviour
     /// 물리 엔진이 겹침을 밀어내면서 플레이어가 위로 폭발적으로 튀어 오르던 문제의 원인이었음.
     /// </summary>
     private Vector2 GetBodyCastTarget(Vector2 from, Vector2 dir, float distance)
+        => GetBodyCastTarget(from, dir, distance, out _);
+
+    /// <summary>
+    /// GetBodyCastTarget + 출발하자마자 막히는 경우 처리 (핑크·초록 공용).
+    /// 예: 바닥을 밟은 채 아래 대각선으로 조준 → 거리 0이라 이동·공격 판정이 모두 없어짐.
+    /// 막은 면을 따라 미끄러지는 방향으로 dir을 바꿔 다시 계산한다. 면과 거의 수직(바로 아래 등)이면 그대로 제자리.
+    /// </summary>
+    private Vector2 GetSlidingDashTarget(Vector2 from, ref Vector2 dir, float distance)
+    {
+        Vector2 target = GetBodyCastTarget(from, dir, distance, out RaycastHit2D blockHit);
+        if (blockHit.collider == null || blockHit.distance >= SlideBlockDistance) return target;
+
+        Vector2 slide = dir - Vector2.Dot(dir, blockHit.normal) * blockHit.normal;
+        if (slide.sqrMagnitude <= MinSlideSqr) return target;
+
+        dir = slide.normalized;
+        return GetBodyCastTarget(from, dir, distance);
+    }
+
+    /// <param name="hit">경로를 막은 면 (없으면 collider == null)</param>
+    private Vector2 GetBodyCastTarget(Vector2 from, Vector2 dir, float distance, out RaycastHit2D hit)
     {
         GetBodyCircle(out Vector2 bodyCenter, out float bodyRadius);
         Vector2 centerOffset = bodyCenter - rb.position;
         bodyCenter = from + centerOffset;
 
-        RaycastHit2D hit = SolidPhysics.CircleCastBlocking(
+        hit = SolidPhysics.CircleCastBlocking(
             bodyCenter, bodyRadius, dir, distance, playerMove.GroundLayer);
         Vector2 targetCenter = hit.collider != null
             ? hit.centroid + hit.normal * BlueSkin
