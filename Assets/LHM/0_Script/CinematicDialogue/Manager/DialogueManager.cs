@@ -54,6 +54,14 @@ namespace DialogSystem.CinematicDialogue
         private float _currentTypeSpeed = 0.05f;
         private const float DEFAULT_TYPE_SPEED = 0.05f;
 
+        private bool IsAdvanceInputDown()
+        {
+            return Input.GetMouseButtonDown(0)
+                || Input.GetKeyDown(KeyCode.F)
+                || Input.GetKeyDown(KeyCode.Space)
+                || Input.GetKeyDown(KeyCode.Return);
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -88,7 +96,7 @@ namespace DialogSystem.CinematicDialogue
                 }
 
                 // 2. 텍스트가 한 글자씩 나오는 중일 때 좌클릭이나 F키를 누르면 빠른 출력 요청
-                if (_isTyping && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.F)))
+                if (_isTyping && IsAdvanceInputDown())
                 {
                     _skipRequested = true;
                 }
@@ -252,7 +260,7 @@ namespace DialogSystem.CinematicDialogue
                         break;
                     case DialogueCommand.CommandType.Click:
                         _state.isWaitingForInput = true;
-                        await UniTask.WaitUntil(() => Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.F), cancellationToken: ct);
+                        await UniTask.WaitUntil(() => IsAdvanceInputDown(), cancellationToken: ct);
                         _state.isWaitingForInput = false;
                         break;
                     case DialogueCommand.CommandType.Event:
