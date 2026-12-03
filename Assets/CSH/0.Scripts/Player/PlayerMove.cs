@@ -181,7 +181,8 @@ public class PlayerMove : MonoBehaviour
         {
             groundLayer = LayerMask.GetMask("ground");
         }
-        groundOnlyLayer = LayerMask.GetMask("groundOnly");
+        LayerMask _default = LayerMask.GetMask("Default");
+        groundOnlyLayer = LayerMask.GetMask("groundOnly") | _default;
         walkableLayer = groundLayer | groundOnlyLayer;
         state.OnDashStopped += OnDashStopped;
     }
