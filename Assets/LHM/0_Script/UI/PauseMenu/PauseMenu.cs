@@ -20,6 +20,11 @@ namespace UnMachine.UI
         private const string MainSceneName = "Main";
         private const string FreezeTag = "PauseMenu";
 
+        // 대사·컷신이 끝난 뒤 이 시간(실제 초) 동안은 ESC 로 메뉴를 안 연다 → 건너뛰려고 ESC 를 연타해도 메뉴가 안 켜짐
+        private const float SkipGraceSeconds = 0.3f;
+        // 한 프레임에 줄어드는 최대치. 컷씬 직후 전투 시작 같은 긴 프레임(0.5초+) 하나로 창이 통째로 사라지지 않게
+        private const float MaxGraceStep = 0.05f;
+
         private static PauseMenu s_current;
 
         private PauseMenuView _view;
@@ -31,6 +36,9 @@ namespace UnMachine.UI
         private CustomTimeManager.Handle _freeze;
         private bool _cursorVisibleBeforePause;
         private CursorLockMode _cursorLockBeforePause;
+
+        // 대사·컷신(ESC = 건너뛰기)이 끝난 뒤 메뉴를 막는 남은 시간 (LateUpdate 에서 갱신)
+        private float _skipGraceRemaining;
 
         /// <summary>지금 일시정지 중인지 (다른 시스템이 ESC 를 피할 때 확인용).</summary>
         public static bool IsPaused => s_current != null && s_current._isPaused;
@@ -118,6 +126,21 @@ namespace UnMachine.UI
             }
         }
 
+        // 모든 Update·UniTask 가 끝난 프레임 끝에 기록 → 다음 프레임 ESC 판정에 쓴다.
+        // 같은 프레임에서 대사·컷신 쪽이 먼저 ESC 를 처리해 상태가 이미 바뀌었어도,
+        // "직전 프레임까지 진행 중이었다"는 기록으로 그 ESC 를 건너뛰기용으로 본다 (Update 실행 순서와 무관).
+        private void LateUpdate()
+        {
+            if (IsSkippableActive())
+            {
+                _skipGraceRemaining = SkipGraceSeconds;
+            }
+            else if (_skipGraceRemaining > 0f)
+            {
+                _skipGraceRemaining -= Mathf.Min(Time.unscaledDeltaTime, MaxGraceStep);
+            }
+        }
+
         private void Update()
         {
             // 레거시 Input: 프로젝트 입력 처리 = Both, 플레이어·대화도 레거시 Input 사용
@@ -145,15 +168,10 @@ namespace UnMachine.UI
                 return false; // 씬 전환 중이거나 다른 곳에서 이미 멈춤
             }
 
-            DialogueManager dialogue = DialogueManager.Instance;
-            if (dialogue != null && dialogue.PlaybackCts != null)
+            // 대사·컷신 중이거나, 직전 프레임까지 진행 중이었거나(같은 ESC 로 방금 건너뜀), 끝난 지 얼마 안 됨(연타)
+            if (IsSkippableActive() || _skipGraceRemaining > 0f)
             {
-                return false; // 대화 중: ESC = 대화 건너뛰기
-            }
-
-            if (_boss != null && _boss.gameObject.activeInHierarchy && _boss.GetCurrentState() == BossState.Appearing)
-            {
-                return false; // 보스 등장 컷씬: ESC = 컷씬 건너뛰기
+                return false;
             }
 
             if (_player == null)
@@ -164,6 +182,18 @@ namespace UnMachine.UI
             // 사망 연출·재시작 중엔 열지 않음.
             // 대시·빨강 칩 중엔 열지 않음: 입력 잠금이 걸리면 PlayerDash 가 진행 중인 대시·기록을 취소하므로 (CSH 동작)
             return !_player.isDead && !_player.isDashing && !_player.isRedDashRecording && !_player.isRedDashPlaying;
+        }
+
+        // ESC 가 메뉴 대신 건너뛰기로 쓰이는 상태: 대화 재생 중 / 보스 등장 컷씬(재시작 대기 포함)
+        private bool IsSkippableActive()
+        {
+            DialogueManager dialogue = DialogueManager.Instance;
+            if (dialogue != null && dialogue.PlaybackCts != null)
+            {
+                return true;
+            }
+
+            return _boss != null && _boss.gameObject.activeInHierarchy && _boss.GetCurrentState() == BossState.Appearing;
         }
 
         private void Pause()
