@@ -14,7 +14,7 @@ public static class SolidPhysics
 
     private static ContactFilter2D Filter(int layerMask)
     {
-        var filter = new ContactFilter2D { useTriggers = true };
+        var filter = new ContactFilter2D { useTriggers = false };
         filter.SetLayerMask(layerMask);
         return filter;
     }
