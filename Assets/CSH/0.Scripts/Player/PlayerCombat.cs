@@ -159,6 +159,8 @@ public class PlayerCombat : MonoBehaviour
     {
         state.isAttacking = true;
         playerMove.SetFacingRight(attackTransform.right.x >= 0f);
+        // 벽에 붙어 있으면 위 플립이 막히므로 회전된 자세 기준으로 공격 방향을 바라보게 함
+        playerMove.FaceAttackDirection(attackTransform.right);
 
         ani.Attack();
 

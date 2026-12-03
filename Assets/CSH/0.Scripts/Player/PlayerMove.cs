@@ -1016,6 +1016,33 @@ public class PlayerMove : MonoBehaviour
             if (!state.isOnCeiling)
                 spriteRenderer.flipY = false;
         }
+
+        // 벽에 붙어 공격하는 동안은 위의 벽 방향 flipX 대신 공격(마우스) 방향을 바라보게 함
+        if (state.isWallSliding && state.isAttacking)
+            ApplyWallAttackFacing();
+    }
+
+    // ── 벽 공격 방향 ──
+    private Vector2 _wallAttackDir;
+
+    /// <summary>
+    /// 공격 시작 시 PlayerCombat이 호출. 벽에 붙어 있으면 FlipXSprite가 막히므로
+    /// 회전된 스프라이트 기준으로 공격 방향을 바라보도록 flipX를 직접 정한다.
+    /// </summary>
+    public void FaceAttackDirection(Vector2 dir)
+    {
+        _wallAttackDir = dir;
+        if (state.isWallSliding) ApplyWallAttackFacing();
+    }
+
+    void ApplyWallAttackFacing()
+    {
+        if (spriteRenderer == null || spriteTransform == null) return;
+        // flipX = true 일 때 스프라이트는 로컬 +x(spriteTransform.right)를 바라봄 (땅: 오른쪽 이동 → flipX true)
+        float dot = Vector2.Dot(spriteTransform.right, _wallAttackDir);
+        // 벽과 수직(벽 안쪽·바깥쪽)으로 조준하면 위아래 어느 쪽도 아니므로 현재 방향 유지
+        if (Mathf.Abs(dot) < 0.01f) return;
+        spriteRenderer.flipX = dot > 0f;
     }
 
 
