@@ -104,7 +104,9 @@ public class EnemyArmAim : MonoBehaviour
         // [핵심 수정] 거리 안이면서 동시에 시야(LOS)가 확보되었을 때만! 플레이어를 조준합니다.
         // _enemyBB null 검사는 위에서 이미 _enemyBB.enemyState를 쓴 뒤라 의미 없음
         // (EnemyBTController.ReInit이 Tick 전에 항상 넣어 줌)
-        if (dist <= detectionRange /*&& _enemyBB != null*/ && _enemyBB.hasLOS)
+        // 조준 거리가 공격 사거리보다 짧으면 그 사이에서 팔을 내린 채 쏘게 됨 → 공격 사거리까지는 항상 조준
+        float aimRange = Mathf.Max(detectionRange, _enemyBB.attackRange);
+        if (dist <= aimRange /*&& _enemyBB != null*/ && _enemyBB.hasLOS)
         {
             Vector2 dir = _player.position - armPivot.position;
             float rawAngle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;

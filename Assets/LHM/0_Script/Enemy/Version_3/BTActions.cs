@@ -106,7 +106,7 @@ namespace EnemyVersion3
         }
 
         // 중심 레이는 pivot 높이만 보므로 그보다 낮은 벽을 놓침 → 몸 콜라이더 전체를 진행 방향으로 캐스트
-        private static bool IsBodyBlocked(EnemyBlackboard bb, float dirX)
+        internal static bool IsBodyBlocked(EnemyBlackboard bb, float dirX)
         {
             if (bb.rigid2D == null) return false;
 
@@ -289,6 +289,10 @@ namespace EnemyVersion3
                     Vector2 pos = bb.selfTransform.position;
                     bool wallAhead = Physics2D.Raycast(pos, new Vector2(dirX, 0f),
                         bb.moveable.patrolWallCheckX, bb.groundLayer);
+
+                    // 중심 레이는 pivot 높이만 보므로 허리 높이 등 다른 높이의 벽을 놓침 → 몸 콜라이더 전체로 한 번 더 확인
+                    if (!wallAhead)
+                        wallAhead = ActionRetreat.IsBodyBlocked(bb, dirX);
 
                     Vector2 edgeOrigin = pos + new Vector2(dirX * bb.moveable.patrolEdgeCheckX, 0f);
                     bool groundAhead = Physics2D.Raycast(edgeOrigin, Vector2.down,
