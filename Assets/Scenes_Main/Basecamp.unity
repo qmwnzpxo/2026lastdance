@@ -129,6 +129,18 @@ RectTransform:
   m_CorrespondingSourceObject: {fileID: 3074104397848119327, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
   m_PrefabInstance: {fileID: 824974241}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &125619200
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 125619197}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b723f9438b5228044aa9f44099656c24, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &129716864
 GameObject:
   m_ObjectHideFlags: 0
@@ -5973,6 +5985,14 @@ PrefabInstance:
       propertyPath: m_AnchoredPosition.y
       value: -25
       objectReference: {fileID: 0}
+    - target: {fileID: 2189283486995489525, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
+      propertyPath: m_Type
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2189283486995489525, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
+      propertyPath: m_Sprite
+      value: 
+      objectReference: {fileID: 21300000, guid: b57ce83b38711304c996cf569184f982, type: 3}
     - target: {fileID: 2392554624417505750, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
       propertyPath: m_AnchorMax.y
       value: 1
@@ -6522,7 +6542,10 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 5598257959303720307, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1910665817}
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 4477354788312099209, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 125619200}
   m_SourcePrefab: {fileID: 100100000, guid: 95ce7e1620c9d3d4d856e5ff65e05469, type: 3}
 --- !u!95 &824974242 stripped
 Animator:
@@ -7401,7 +7424,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1092508658043868931, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 0
+      value: 152
       objectReference: {fileID: 0}
     - target: {fileID: 1092508658043868931, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_SizeDelta.y
@@ -7539,6 +7562,10 @@ PrefabInstance:
       propertyPath: onClick.m_PersistentCalls.m_Calls.Array.data[0].m_Arguments.m_ObjectArgumentAssemblyTypeName
       value: UnityEngine.Object, UnityEngine
       objectReference: {fileID: 0}
+    - target: {fileID: 4665003171903093899, guid: 41ab1084db0416847aa346afff005130, type: 3}
+      propertyPath: m_Sprite
+      value: 
+      objectReference: {fileID: 21300000, guid: 7bdc45dbd6a47844bb5c2be9c3b8edaa, type: 3}
     - target: {fileID: 5579613067281299118, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_AnchorMax.y
       value: 0
@@ -11869,7 +11896,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1092508658043868931, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 0
+      value: 166.4
       objectReference: {fileID: 0}
     - target: {fileID: 1092508658043868931, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_SizeDelta.y
@@ -11887,6 +11914,18 @@ PrefabInstance:
       propertyPath: m_fontAsset
       value: 
       objectReference: {fileID: 11400000, guid: b5c7d886567465a4e91601bd450ba72d, type: 2}
+    - target: {fileID: 1317896413893099342, guid: 41ab1084db0416847aa346afff005130, type: 3}
+      propertyPath: m_fontColor.b
+      value: 0.8867924
+      objectReference: {fileID: 0}
+    - target: {fileID: 1317896413893099342, guid: 41ab1084db0416847aa346afff005130, type: 3}
+      propertyPath: m_fontColor.g
+      value: 0.7884923
+      objectReference: {fileID: 0}
+    - target: {fileID: 1317896413893099342, guid: 41ab1084db0416847aa346afff005130, type: 3}
+      propertyPath: m_fontColor.r
+      value: 0.6901922
+      objectReference: {fileID: 0}
     - target: {fileID: 1317896413893099342, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_sharedMaterial
       value: 
@@ -12007,6 +12046,10 @@ PrefabInstance:
       propertyPath: onClick.m_PersistentCalls.m_Calls.Array.data[0].m_Arguments.m_ObjectArgumentAssemblyTypeName
       value: UnityEngine.Object, UnityEngine
       objectReference: {fileID: 0}
+    - target: {fileID: 4665003171903093899, guid: 41ab1084db0416847aa346afff005130, type: 3}
+      propertyPath: m_Sprite
+      value: 
+      objectReference: {fileID: 21300000, guid: 2d091f989b9be9b4ab41653ee6efcdef, type: 3}
     - target: {fileID: 5579613067281299118, guid: 41ab1084db0416847aa346afff005130, type: 3}
       propertyPath: m_AnchorMax.y
       value: 0
