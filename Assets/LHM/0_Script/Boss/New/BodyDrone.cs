@@ -196,8 +196,12 @@ public class BodyDrone : MonoBehaviour, IDamageable
     /// <summary>
     /// 흩어진 상태에서 총알 발사 후 이동
     /// </summary>
-    private IEnumerator ScatterFireAndMove()
+    /// <param name="firstDelay">첫 발사 전 대기 (빨강 칩 되감기 직후 바로 쏘지 않게).</param>
+    private IEnumerator ScatterFireAndMove(float firstDelay = 0f)
     {
+        if (firstDelay > 0f)
+            yield return UnMachine.Boss.BossTime.Wait(firstDelay);
+
         while (!isDead)
         {
             // 총알 발사
@@ -327,6 +331,78 @@ public class BodyDrone : MonoBehaviour, IDamageable
         }
 
 
+    }
+
+    // ── 빨강 칩(레드대시) 되감기 ─────────────────────────────
+
+    /// <summary>빨강 칩 되감기용 몸체 상태 사본.</summary>
+    public readonly struct RewindState
+    {
+        internal RewindState(bool isAlive, float hp, Vector3 position, bool isScattered, ulong randomState)
+        {
+            IsAlive = isAlive;
+            Hp = hp;
+            Position = position;
+            IsScattered = isScattered;
+            RandomState = randomState;
+        }
+
+        internal bool IsAlive { get; }
+        internal float Hp { get; }
+        internal Vector3 Position { get; }
+        internal bool IsScattered { get; }
+        internal ulong RandomState { get; }
+    }
+
+    /// <summary>현재 상태를 저장한다 (빨강 칩 기록 시작).</summary>
+    public RewindState CaptureRewind()
+    {
+        return new RewindState(gameObject.activeSelf && !isDead, currentHP, transform.position, isScattered, Rng.State);
+    }
+
+    /// <summary>
+    /// 저장 상태로 되돌린다 (빨강 칩 재생 시작): 부서졌으면 꺼 두고, 살아 있었으면 HP·위치를 되돌려 따라가기(머리 살아 있음)
+    /// 또는 흩어진 사격을 다시 시작한다. 흩어진 사격은 첫 발 전에 최소 간격만큼 기다린다.
+    /// </summary>
+    /// <param name="owner">이 몸체의 머리.</param>
+    /// <param name="isConductorAlive">되돌린 머리가 살아 있는지 (죽었으면 흩어진 상태로).</param>
+    public void RestoreRewind(in RewindState state, ConductorDrone owner, bool isConductorAlive)
+    {
+        StopAllCoroutines();
+        fireCoroutine = null;
+        scatterCoroutine = null;
+        waveFireCoroutine = null;
+        if (rb2d != null)
+            rb2d.linearVelocity = Vector2.zero;
+
+        if (!state.IsAlive)
+        {
+            isDead = true;
+            gameObject.SetActive(false);
+            return;
+        }
+
+        gameObject.SetActive(true); // 코루틴 시작 전에 켠다
+        isInitialized = true;
+        isDead = false;
+        currentHP = state.Hp;
+        _owner = owner;
+        isScattered = state.IsScattered || !isConductorAlive;
+        conductorDrone = isScattered ? null : owner;
+        transform.position = state.Position;
+        Rng.State = state.RandomState;
+        if (droneCollider != null)
+            droneCollider.enabled = true;
+
+        if (isScattered)
+        {
+            fireCoroutine = StartCoroutine(ScatterFireAndMove(minFireInterval));
+            return;
+        }
+
+        StartCoroutine(FollowConductor());
+        if (totalBodyCount > 0)
+            waveFireCoroutine = StartCoroutine(WaveFireCoroutine());
     }
 
     /// <summary>

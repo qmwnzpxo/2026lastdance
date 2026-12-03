@@ -90,6 +90,15 @@ public class BossController : MonoBehaviour, IDamageable
     [Tooltip("v2: 점멸의 '꺼짐' 대신 쓸 흰색 머티리얼. 비우면 GUI/Text Shader 로 흰 실루엣을 만든다. spec: boss.md 5장 Hit 흰색 번쩍임")]
     [SerializeField] private Material _hitWhiteMaterial;
 
+    [Header("v2 기절·그로기 자세")]
+    [Tooltip("Stunned·Groggy 동안 멈춰 둘 Animator 상태. spec: boss.md 2장 lending = 벽 충돌 기절·그로기")]
+    [SerializeField] private string _downPoseState = "Lending";
+    [Tooltip("그 상태의 이 지점(0~1)에서 멈춘다. Lending → Idle 전이 Exit Time(0.5)보다 앞이어야 일어서지 않음 (0.4 = 주저앉은 3번째 프레임)")]
+    [SerializeField, Range(0f, 1f)] private float _downPoseHoldNormalized = 0.4f;
+
+    private bool _isDownPoseHeld;   // Stunned·Groggy 자세 유지 중
+    private bool _isDownPoseFrozen; // 멈춤 지점에 도달해 속도 0
+
     private Material _runtimeHitWhiteMaterial;
     private Material[] _hitOriginalMaterials;
     private bool _isHitWhite;
@@ -166,6 +175,10 @@ public class BossController : MonoBehaviour, IDamageable
     [Tooltip("On = 전투 시작 후 BossFlowDriver 가 Idle~Resting 루프를 소유. Off = 기존 코루틴 흐름 그대로")]
     [SerializeField] private bool _useFlowV2 = false;
     [SerializeField] private UnMachine.Boss.BossFlowDriver _flowDriver;
+
+    [Tooltip("(v2, BUG-031) On = 보스 Rigidbody2D 의 Y 위치를 물리로는 못 바꾸게 고정. 중력 0 이라 플레이어와 부딪혀 생긴 Y 속도가 " +
+             "남아 보스가 떠올랐다. 점프·등장·되감기는 transform 을 직접 옮기므로 영향 없음")]
+    [SerializeField] private bool _freezeBodyY = true;
 
     // Start 에서 토글 + Driver 준비 상태로 확정. Driver 가 없거나 꺼져 있으면 기존 흐름으로 동작한다.
     private bool _isFlowV2Active;
@@ -305,6 +318,13 @@ public class BossController : MonoBehaviour, IDamageable
         _isFlowV2Active = _useFlowV2 && _flowDriver != null && _flowDriver.IsReady;
         if (_useFlowV2 && !_isFlowV2Active)
             GameLog.Error(this, "[Boss] useFlowV2 On 이지만 BossFlowDriver 가 없거나 준비되지 않음 → 기존 흐름으로 동작");
+
+        // (BUG-031) 물리로 생긴 Y 이동 차단. 의도된 높이 변화(P1 점프·등장 컷씬·되감기)는 모두 transform 직접 이동이라 그대로 동작
+        if (_isFlowV2Active && _freezeBodyY && rb2d != null)
+        {
+            rb2d.constraints |= RigidbodyConstraints2D.FreezePositionY;
+            rb2d.linearVelocity = new Vector2(rb2d.linearVelocity.x, 0f);
+        }
 
         SetupBattleRestart();
 
@@ -1434,6 +1454,9 @@ public class BossController : MonoBehaviour, IDamageable
     /// </summary>
     public void ResetAnimatorToIdle()
     {
+        _isDownPoseHeld = false; // 기절·그로기 자세 유지도 함께 푼다 (속도는 다음 Update 에서 BossTime 배율로)
+        _isDownPoseFrozen = false;
+
         if (animator == null || animator.runtimeAnimatorController == null)
             return;
 
@@ -1447,7 +1470,68 @@ public class BossController : MonoBehaviour, IDamageable
             GameLog.Warn($"[Boss] Animator 에 '{IdleStateName}' 상태가 없어 자세를 되돌리지 못함", this);
     }
 
+    /// <summary>
+    /// (v2 Stunned·Groggy) 끊긴 패턴 자세를 지우고 주저앉는 자세를 재생한 뒤 멈춤 지점에서 유지한다.
+    /// 상태를 벗어나면 <see cref="ReleaseDownPose"/>. spec: boss.md 2장·5장 Stunned "lending 정지"
+    /// </summary>
+    public void HoldDownPose()
+    {
+        ResetAnimatorToIdle();
+        if (!PlayAnimatorState(_downPoseState))
+        {
+            GameLog.Warn($"[Boss] Animator 에 '{_downPoseState}' 상태가 없어 기절·그로기 자세를 재생하지 못함", this);
+            return;
+        }
+
+        _isDownPoseHeld = true;
+    }
+
+    /// <summary>(v2) 기절·그로기 자세를 풀고 Idle 로 되돌린다. 유지 중이 아니면 아무것도 하지 않는다.</summary>
+    public void ReleaseDownPose()
+    {
+        if (_isDownPoseHeld)
+            ResetAnimatorToIdle();
+    }
+
+    /// <summary>자세 유지 중 매 프레임: 멈춤 지점까지는 BossTime 배율로 재생, 도달하면 그 지점에 고정 (속도 0 → 전이 시간도 안 흐름).</summary>
+    private void UpdateDownPose()
+    {
+        if (_isDownPoseFrozen)
+        {
+            animator.speed = 0f;
+            return;
+        }
+
+        animator.speed = UnMachine.Boss.BossTime.Scale;
+        AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
+        if (info.shortNameHash != Animator.StringToHash(_downPoseState)
+            || info.normalizedTime < _downPoseHoldNormalized)
+            return;
+
+        // 큰 프레임에 Exit Time 을 넘겨 전이가 시작됐어도 멈춤 지점으로 다시 맞춘다
+        animator.Play(info.shortNameHash, 0, _downPoseHoldNormalized);
+        animator.speed = 0f;
+        _isDownPoseFrozen = true;
+    }
+
     private const string IdleStateName = "Idle";
+    private const string DeathClipName = "Lending";
+    private const float DeathEffectDelaySeconds = 2f; // 사망 → 폭발·비활성화 (기존 값)
+
+    /// <summary>Animator 컨트롤러에 들어 있는 클립을 이름으로 찾는다. 없으면 null.</summary>
+    private AnimationClip FindAnimatorClip(string clipName)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return null;
+
+        foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
+        {
+            if (clip != null && clip.name == clipName)
+                return clip;
+        }
+
+        return null;
+    }
 
 
     /// <summary>
@@ -1482,6 +1566,10 @@ public class BossController : MonoBehaviour, IDamageable
     {
         if (_facingLocked) return;
         if (player == null || currentState == BossState.Dead || currentState == BossState.Appearing)
+            return;
+
+        // (v2) 기절·그로기 중에는 쓰러진 방향 그대로 (플레이어를 따라 돌아보지 않음)
+        if (currentState == BossState.Stunned || currentState == BossState.Groggy)
             return;
 
         float dirX = player.position.x - transform.position.x;
@@ -1534,8 +1622,13 @@ public class BossController : MonoBehaviour, IDamageable
         FacePlayer();
 
         // 칩 슬로우·히트스톱에 애니도 맞춘다 (짓밟기 판정이 애니 이벤트라 대기 시간과 같은 배율이어야 함)
-        if (_isFlowV2Active && animator != null)
-            animator.speed = UnMachine.Boss.BossTime.Scale;
+        if (_isFlowV2Active && animator != null && animator.enabled)
+        {
+            if (_isDownPoseHeld)
+                UpdateDownPose();
+            else
+                animator.speed = UnMachine.Boss.BossTime.Scale;
+        }
 
         _battleRestart?.Tick();
 
@@ -1961,10 +2054,19 @@ public class BossController : MonoBehaviour, IDamageable
         }
         activeDrones.Clear();
 
-        // 사망 애니메이션 재생
-        if (animator != null)
+        // 사망 자세: Boss.controller 에 Dead 상태·전이가 없어 트리거만으로는 끊긴 공격 자세(포격·짓밟기 예고)로 굳는다.
+        // Lending 상태로 재생하면 Lending → Idle 전이(0.25초부터)로 다시 일어서므로, Animator 를 끄고 클립을 직접 샘플해
+        // 끝 프레임(주저앉음)에서 멈춘다. spec: boss.md 2장 lending = 사망. 클립이 없으면 예전 트리거
+        ResetAnimatorToIdle();
+        AnimationClip deathPose = FindAnimatorClip(DeathClipName);
+        if (deathPose != null)
         {
-            animator.SetTrigger("Dead");
+            animator.enabled = false;
+        }
+        else
+        {
+            GameLog.Warn($"[Boss] Animator 에 '{DeathClipName}' 클립이 없어 사망 자세를 재생하지 못함", this);
+            SetAnimatorTriggerIfExists("Dead");
         }
 
         // 배틀 BGM 정지
@@ -1973,7 +2075,16 @@ public class BossController : MonoBehaviour, IDamageable
             audioSource.Stop();
         }
 
-        yield return new WaitForSeconds(2f);
+        // 기존 WaitForSeconds(2f) 와 같은 시계로 기다리며 자세를 진행 → 클립 길이 뒤로는 끝 프레임 유지
+        float deathElapsed = 0f;
+        while (deathElapsed < DeathEffectDelaySeconds)
+        {
+            if (deathPose != null)
+                deathPose.SampleAnimation(animator.gameObject, Mathf.Min(deathElapsed, deathPose.length));
+
+            yield return null;
+            deathElapsed += Time.deltaTime; // guard-allow: 레거시 사망 대기와 같은 시계 (WaitForSeconds 대체)
+        }
 
 
         // 사망 이펙트
@@ -2301,6 +2412,7 @@ public class BossController : MonoBehaviour, IDamageable
         internal float Hp;
         internal ulong RandomState; // 레거시 흐름용 BossRandom 상태 (v2 는 Flow 안에 따로 저장)
         internal readonly List<GameObject> Drones = new List<GameObject>();
+        internal readonly List<ConductorDrone.RewindState> DroneStates = new List<ConductorDrone.RewindState>(); // Drones 와 같은 순서, 지렁이 드론이 아니면 null
 
         internal bool HasFlow;
         internal UnMachine.Boss.BossFlowDriver.RewindSnapshot Flow;
@@ -2330,8 +2442,14 @@ public class BossController : MonoBehaviour, IDamageable
 
         for (int i = 0; i < activeDrones.Count; i++)
         {
-            if (activeDrones[i] != null)
-                snapshot.Drones.Add(activeDrones[i]);
+            GameObject drone = activeDrones[i];
+            if (drone == null)
+                continue;
+
+            // 머리·몸체 HP·생존·위치까지 저장 → 기록 중 부서져도 되감으면 되살아남 (보스 HP 와 같은 기준)
+            ConductorDrone conductor = drone.GetComponentInChildren<ConductorDrone>(true);
+            snapshot.Drones.Add(drone);
+            snapshot.DroneStates.Add(conductor != null ? conductor.CaptureRewind() : null);
         }
 
         if (_isFlowV2Active)
@@ -2394,6 +2512,8 @@ public class BossController : MonoBehaviour, IDamageable
                 ReturnDroneToPool(drone);
         }
 
+        RestoreRewindDrones(snapshot);
+
         // 3) 위치·방향 복원, 속도 0 (리지드바디 위치도 같이 맞춰야 다음 물리 스텝에서 되돌아가지 않음)
         transform.position = snapshot.Position;
         transform.localScale = snapshot.LocalScale;
@@ -2429,6 +2549,47 @@ public class BossController : MonoBehaviour, IDamageable
 
         GameLog.Info($"[Boss] 빨강 칩 되감기 완료 (저장 상태 {snapshot.State}, 위치 {snapshot.Position})", this);
         return true;
+    }
+
+    /// <summary>
+    /// 저장 당시 있던 드론을 그 상태로 되돌린다. 기록 중 전부 부서져 풀에 들어간 드론은 풀에서 빼 다시 켜고 등록한다.
+    /// 기록 중 풀에서 재사용돼 다른 소환이 된 경우도 저장 상태로 덮어쓴다. 지렁이 드론이 아니면 예전처럼 남은 것만 유지.
+    /// </summary>
+    private void RestoreRewindDrones(RewindSnapshot snapshot)
+    {
+        for (int i = 0; i < snapshot.Drones.Count; i++)
+        {
+            GameObject drone = snapshot.Drones[i];
+            ConductorDrone.RewindState state = snapshot.DroneStates[i];
+            if (drone == null || state == null)
+                continue;
+
+            ConductorDrone conductor = drone.GetComponentInChildren<ConductorDrone>(true);
+            if (conductor == null)
+                continue;
+
+            if (!drone.activeSelf)
+            {
+                TakeDroneOutOfPool(drone);
+                drone.SetActive(true);
+            }
+
+            RegisterDrone(drone);
+            conductor.SetSpawnRoot(drone);
+            conductor.RestoreRewind(state);
+        }
+    }
+
+    /// <summary>풀 대기열에서 그 드론만 뺀다 (되감기로 되살릴 때 다음 소환이 같은 오브젝트를 꺼내지 않게).</summary>
+    private void TakeDroneOutOfPool(GameObject drone)
+    {
+        int count = dronePool.Count;
+        for (int i = 0; i < count; i++)
+        {
+            GameObject pooled = dronePool.Dequeue();
+            if (pooled != drone)
+                dronePool.Enqueue(pooled);
+        }
     }
 
     /// <summary>

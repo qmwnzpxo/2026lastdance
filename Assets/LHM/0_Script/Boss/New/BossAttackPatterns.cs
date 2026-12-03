@@ -2131,11 +2131,18 @@ public class BossAttackPatterns : MonoBehaviour
 
         foreach (Collider2D target in hitTargets)
         {
-            if (target.CompareTag("Player"))
-            {
-                target.GetComponent<IDamageable>()?.TakeDamage(chargeDamage);
-                LastChargeHitPlayer = true; // v2 C1 예외 (T57)
-            }
+            if (!target.CompareTag("Player") || !target.TryGetComponent(out IDamageable damageable))
+                continue;
+
+            // v2 C1 예외 (T57): 실제로 피해가 들어갔을 때만 명중. 대시·피격 무적·빨강 칩 기록 중엔 PlayerState 가
+            // 피해를 무시하는데, 겹침만 보면 뚫고 지나간 것도 명중이 되어 콤보가 끊겼다
+            // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/PlayerState — HP 읽기 (원본 수정 없음)
+            PlayerState playerState = target.GetComponentInParent<PlayerState>();
+            float hpBefore = playerState != null ? playerState.currentHP : 0f;
+            damageable.TakeDamage(chargeDamage);
+
+            if (playerState == null || playerState.currentHP < hpBefore)
+                LastChargeHitPlayer = true; // PlayerState 가 없는 대상은 예전처럼 겹침 = 명중
         }
     }
 

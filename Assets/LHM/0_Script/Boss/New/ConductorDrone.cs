@@ -36,6 +36,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
     private Coroutine attackCoroutine;
     private bool isInitialized = false;
     private GameObject _spawnRoot; // 보스에 등록된 루트 (머리·몸체의 부모)
+    private bool _isOrbiting;      // 상승을 마치고 ∞ 궤도를 도는 중 (되감기 때 어느 이동부터 다시 할지)
 
     // 위치 기록 관련 (지렁이 기차 움직임용)
     private List<Vector3> pathHistory = new List<Vector3>();
@@ -110,6 +111,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
         currentHP = droneHP;
         isDead = false;
         pathTime = 0f;
+        _isOrbiting = false;
         pathHistory.Clear(); // 풀 재사용: 지난 소환의 경로가 남으면 몸체가 옛 위치로 날아간다
 
         // 콜라이더 활성화
@@ -146,6 +148,7 @@ public class ConductorDrone : MonoBehaviour, IDamageable
             // 무한대 곡선의 정중앙(0, 0) 좌표 오프셋에서 시작하도록 pathTime을 90도(PI/2)로 설정하여 튀는 현상 방지
             pathTime = Mathf.PI / 2f;
             // 궤도 도착 후 무한대 이동 루프 개시
+            _isOrbiting = true;
             StartCoroutine(MovementLoop());
         }
     }
@@ -209,8 +212,12 @@ public class ConductorDrone : MonoBehaviour, IDamageable
     /// <summary>
     /// 에너지탄 발사 공격
     /// </summary>
-    private IEnumerator EnergyBulletAttack()
+    /// <param name="firstDelay">첫 발사 전 대기 (빨강 칩 되감기 직후 바로 쏘지 않게).</param>
+    private IEnumerator EnergyBulletAttack(float firstDelay = 0f)
     {
+        if (firstDelay > 0f)
+            yield return UnMachine.Boss.BossTime.Wait(firstDelay);
+
         while (!isDead)
         {
             if (player != null)
@@ -286,6 +293,89 @@ public class ConductorDrone : MonoBehaviour, IDamageable
                 pathHistory.RemoveAt(pathHistory.Count - 1);
             }
         }
+    }
+
+    // ── 빨강 칩(레드대시) 되감기 ─────────────────────────────
+
+    /// <summary>빨강 칩 되감기용 드론 전체(머리 + 몸체) 상태 사본.</summary>
+    public sealed class RewindState
+    {
+        internal bool IsAlive;
+        internal float Hp;
+        internal Vector3 Position;
+        internal Vector3 Center;
+        internal float PathTime;
+        internal bool IsOrbiting;
+        internal readonly List<Vector3> Path = new List<Vector3>();
+        internal BodyDrone.RewindState[] Bodies;
+    }
+
+    /// <summary>머리·몸체 상태를 저장한다 (빨강 칩 기록 시작).</summary>
+    public RewindState CaptureRewind()
+    {
+        var state = new RewindState
+        {
+            IsAlive = gameObject.activeSelf && !isDead,
+            Hp = currentHP,
+            Position = transform.position,
+            Center = centerPosition,
+            PathTime = pathTime,
+            IsOrbiting = _isOrbiting,
+            Bodies = new BodyDrone.RewindState[bodyDrones != null ? bodyDrones.Length : 0],
+        };
+        state.Path.AddRange(pathHistory);
+
+        for (int i = 0; i < state.Bodies.Length; i++)
+        {
+            if (bodyDrones[i] != null)
+                state.Bodies[i] = bodyDrones[i].CaptureRewind();
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// 저장 상태로 되돌린다 (빨강 칩 재생 시작). 기록 중 부서진 머리·몸체는 되살리고, 저장 때 부서져 있던 것은 꺼 둔다.
+    /// 루트(<see cref="SetSpawnRoot"/>)는 호출자가 먼저 켜고 보스에 다시 등록한다. 사격은 첫 발 전에 한 주기 기다린다.
+    /// </summary>
+    public void RestoreRewind(RewindState state)
+    {
+        if (state == null)
+            return;
+
+        StopAllCoroutines();
+        attackCoroutine = null;
+        if (rb2d != null)
+            rb2d.linearVelocity = Vector2.zero;
+
+        isInitialized = true;
+        isDead = !state.IsAlive;
+        pathHistory.Clear();
+        pathHistory.AddRange(state.Path);
+
+        if (state.IsAlive)
+        {
+            gameObject.SetActive(true); // 코루틴 시작 전에 켠다
+            currentHP = state.Hp;
+            transform.position = state.Position;
+            centerPosition = state.Center;
+            pathTime = state.PathTime;
+            _isOrbiting = state.IsOrbiting;
+            if (droneCollider != null)
+                droneCollider.enabled = true;
+
+            StartCoroutine(_isOrbiting ? MovementLoop() : SpawnAndRiseSequence());
+            attackCoroutine = StartCoroutine(EnergyBulletAttack(energyBulletInterval));
+        }
+
+        for (int i = 0; bodyDrones != null && i < bodyDrones.Length && i < state.Bodies.Length; i++)
+        {
+            if (bodyDrones[i] != null)
+                bodyDrones[i].RestoreRewind(state.Bodies[i], this, state.IsAlive);
+        }
+
+        if (!state.IsAlive)
+            gameObject.SetActive(false); // 몸체 복원 뒤에 끈다 (OnDisable 이 이 머리의 코루틴만 정리)
     }
 
     /// <summary>

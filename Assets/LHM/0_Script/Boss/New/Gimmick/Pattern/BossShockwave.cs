@@ -191,6 +191,46 @@ namespace UnMachine.Boss
             }
         }
 
+        // ── 빨강 칩(레드대시) 되감기 (BUG-035) ─────────────────────────────
+
+        /// <summary>빨강 칩 되감기용 충격파 상태 사본.</summary>
+        public readonly struct RewindState
+        {
+            internal RewindState(float x, float direction, bool hasHit, float age)
+            {
+                X = x;
+                Direction = direction;
+                HasHit = hasHit;
+                Age = age;
+            }
+
+            internal float X { get; }
+            internal float Direction { get; }
+            internal bool HasHit { get; }
+            internal float Age { get; }
+        }
+
+        /// <summary>날아가는 중인지 (풀에 있으면 false).</summary>
+        public bool IsActive => _isActive;
+
+        /// <summary>현재 위치·방향·적중 여부를 저장한다.</summary>
+        public RewindState CaptureRewind()
+        {
+            return new RewindState(_model.X, _model.Direction, _hasHit, _age);
+        }
+
+        /// <summary>저장 상태로 다시 출발시킨다 (풀에서 꺼낸 직후). 이미 맞혔던 충격파는 다시 맞히지 않는다.</summary>
+        public void RestoreLaunch(in RewindState state, JumpSlamConfig config, BossHitBox hitBox, Action<BossShockwave> onExpired)
+        {
+            Launch(state.X, state.Direction, config, hitBox, _isPlaceholder, onExpired);
+            _hasHit = state.HasHit;
+            _age = state.Age;
+            if (_isPlaceholder)
+            {
+                ApplyPlaceholderVisual();
+            }
+        }
+
         /// <summary>즉시 소멸 (페이즈 전환·사망 정리).</summary>
         public void Expire()
         {

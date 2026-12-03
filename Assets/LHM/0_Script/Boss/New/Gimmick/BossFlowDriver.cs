@@ -208,6 +208,11 @@ namespace UnMachine.Boss
             {
                 _boss.Died += OnBossDied;
             }
+
+            if (_attackPatterns != null)
+            {
+                _attackPatterns.ChargeHitWall += OnChargeHitWall;
+            }
         }
 
         private void OnDisable()
@@ -215,6 +220,11 @@ namespace UnMachine.Boss
             if (_boss != null)
             {
                 _boss.Died -= OnBossDied;
+            }
+
+            if (_attackPatterns != null)
+            {
+                _attackPatterns.ChargeHitWall -= OnChargeHitWall;
             }
 
             CancelPattern();
@@ -305,7 +315,8 @@ namespace UnMachine.Boss
                 IBossPattern pattern,
                 PatternSelector.HistorySnapshot history,
                 ulong randomState,
-                int session)
+                int session,
+                BossShockwave.RewindState[] shockwaves)
             {
                 Machine = machine;
                 Flow = flow;
@@ -314,7 +325,10 @@ namespace UnMachine.Boss
                 History = history;
                 RandomState = randomState;
                 Session = session;
+                Shockwaves = shockwaves;
             }
+
+            internal BossShockwave.RewindState[] Shockwaves { get; } // P1 착지 충격파 (BUG-035), 없으면 null
 
             internal BossFlowMachine Machine { get; } // 저장 뒤 StartLoop 로 새 머신이 생기면 되돌리지 않는다
             internal BossFlowMachine.Snapshot Flow { get; }
@@ -354,7 +368,8 @@ namespace UnMachine.Boss
 
             snapshot = new RewindSnapshot(
                 _machine, _machine.Capture(), _currentUnit, _currentPattern, _selector.CaptureHistory(),
-                randomState, _rewindSession);
+                randomState, _rewindSession,
+                _jumpSlamPattern != null ? _jumpSlamPattern.CaptureShockwaves() : null);
             return true;
         }
 
@@ -447,9 +462,19 @@ namespace UnMachine.Boss
             BossRandom.RestoreState(snapshot.RandomState);
 
             bool isRestored = _machine.Restore(snapshot.Flow);
+
+            // 충격파 (BUG-035): 착지 뒤(반격 틈·휴식·기절·그로기)에 저장했으면 날아가던 충격파를 그 자리에 되살린다.
+            // 예고·공격 중 저장이면 그 단위를 예고부터 다시 해 착지 때 새로 나오므로 되살리지 않는다 (두 번 나옴 방지)
+            BossFlowState savedState = snapshot.Flow.State;
+            if (isRestored && _jumpSlamPattern != null && snapshot.Shockwaves != null
+                && savedState != BossFlowState.Telegraph && savedState != BossFlowState.Attacking)
+            {
+                _jumpSlamPattern.RestoreShockwaves(snapshot.Shockwaves);
+            }
+
             GameLog.Info(
                 $"[BossFlowDriver] 빨강 칩 되감기 → {_machine.State} {_machine.StateRemaining:F2}s ({_currentUnit}), " +
-                $"재생할 단위 {_replayUnits.Count}개", this);
+                $"재생할 단위 {_replayUnits.Count}개, 충격파 {(_jumpSlamPattern != null ? _jumpSlamPattern.ActiveShockwaveCount : 0)}개", this);
             return isRestored;
         }
 
@@ -661,6 +686,12 @@ namespace UnMachine.Boss
                 StopWalking();
             }
 
+            // 기절·그로기를 벗어나면 주저앉은 자세를 풀고 Idle 로 (둘 사이 이동·같은 상태 재진입은 아래에서 다시 잡음)
+            if (IsDownState(previous) && !IsDownState(current))
+            {
+                _boss.ReleaseDownPose();
+            }
+
             // 돌진 경로 예고 띠 (2026-11-30): P2·C1 예고 동안 켜고, 돌진(Attacking)으로 이어지면 Charge() 가 달릴 때 끈다.
             // 예고가 기절·그로기·전환·사망으로 끊기면 여기서 끈다.
             if (current == BossFlowState.Telegraph
@@ -702,11 +733,11 @@ namespace UnMachine.Boss
                 case BossFlowState.Resting:
                     _locomotion.Begin();
                     break;
+                case BossFlowState.Stunned:
                 case BossFlowState.Groggy:
-                    // 끊긴 패턴 자세(포격·짓밟기 예고·걷기)로 굳지 않게 (BUG-033·037 과 같은 원인).
-                    // 위 CancelPattern·StopWalking 뒤라 남은 StopWalk 트리거도 함께 지운다.
-                    // Stunned(벽 충돌)는 ChargeStun 애니가 있어 건드리지 않는다.
-                    _boss.ResetAnimatorToIdle();
+                    // 끊긴 패턴 자세(포격·짓밟기 예고·걷기·돌진)를 지우고 주저앉은 자세로 유지 (BUG-033·037 과 같은 원인 포함).
+                    // 위 CancelPattern(ForceStopAllPatterns)·StopWalking 뒤라 남은 트리거도 함께 지운다. spec: boss.md 2장 lending
+                    _boss.HoldDownPose();
                     break;
                 case BossFlowState.PhaseTransition:
                     // Telegraph 에서 끊기면 위 Attacking 정리를 거치지 않으므로 여기서도 취소 (중복 호출 안전).
@@ -815,6 +846,27 @@ namespace UnMachine.Boss
             _machine.EnterDead();
             CancelPattern();
             _isRunning = false;
+        }
+
+        /// <summary>
+        /// 레거시 돌진이 벽에 부딪힘 → Stunned (1.5초, 피해 ×1.2 → Resting). spec: boss.md 6장 P2 "벽 충돌 → Stunned 1.5초"
+        /// 들어가면 진행 중 패턴(돌진의 레거시 스턴 대기 포함)은 취소된다. 그로기 게이지 +25 는 BossGroggyDriver 가 같은 이벤트로 처리
+        /// (먼저 Groggy 가 되면 여기서는 거절되고, Stunned 뒤에 차면 Groggy 가 덮는다 — 우선순위 Groggy > Stunned).
+        /// </summary>
+        private void OnChargeHitWall()
+        {
+            if (!_isRunning)
+            {
+                return;
+            }
+
+            bool isEntered = _machine.EnterStunned();
+            GameLog.Info($"[BossFlowDriver] 돌진 벽 충돌 → Stunned {isEntered} (상태 {_machine.State})", this);
+        }
+
+        private static bool IsDownState(BossFlowState state)
+        {
+            return state == BossFlowState.Stunned || state == BossFlowState.Groggy;
         }
 
         private void CancelPattern()

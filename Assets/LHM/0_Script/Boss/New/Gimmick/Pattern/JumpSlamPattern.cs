@@ -244,6 +244,49 @@ namespace UnMachine.Boss
             _activeShockwaves.Clear();
         }
 
+        /// <summary>(빨강 칩 되감기, BUG-035) 날아가는 충격파 상태를 저장한다. 없으면 빈 배열.</summary>
+        public BossShockwave.RewindState[] CaptureShockwaves()
+        {
+            int count = 0;
+            for (int i = 0; i < _activeShockwaves.Count; i++)
+            {
+                if (_activeShockwaves[i] != null && _activeShockwaves[i].IsActive)
+                {
+                    count++;
+                }
+            }
+
+            var states = new BossShockwave.RewindState[count];
+            int index = 0;
+            for (int i = 0; i < _activeShockwaves.Count; i++)
+            {
+                BossShockwave wave = _activeShockwaves[i];
+                if (wave != null && wave.IsActive)
+                {
+                    states[index++] = wave.CaptureRewind();
+                }
+            }
+
+            return states;
+        }
+
+        /// <summary>(빨강 칩 되감기, BUG-035) 지금 충격파를 지우고 저장 상태의 충격파를 그 자리에서 다시 출발시킨다.</summary>
+        public void RestoreShockwaves(BossShockwave.RewindState[] states)
+        {
+            ClearShockwaves();
+            if (states == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < states.Length; i++)
+            {
+                BossShockwave wave = _shockwavePool.Get();
+                _activeShockwaves.Add(wave);
+                wave.RestoreLaunch(states[i], _config, _hitBox, _releaseShockwave);
+            }
+        }
+
         /// <summary>풀·그림자·임시 스프라이트 정리 (Driver.OnDestroy).</summary>
         public void Dispose()
         {

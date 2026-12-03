@@ -85,8 +85,8 @@ namespace UnMachine.Boss
             {
                 case ComboEndReason.ChargeHitPlayer:
                 case ComboEndReason.WallStun:
-                    // 명중: P2 반격 틈으로 끝. 벽: 레거시 돌진이 이미 스턴(chargeStunDuration)을 했으므로
-                    // 단독 P2 벽 충돌과 같게 P2 틈으로 끝낸다 (v2 Stunned 는 축소안에서 쓰지 않음, T61 메모)
+                    // 명중: P2 반격 틈으로 끝. 벽: v2 에선 벽 충돌 순간 BossFlowDriver 가 Stunned 로 끊어 보통 여기 오지 않는다
+                    // (Driver 가 꺼진 경우 등 대비로 P2 틈으로 끝냄)
                     return PatternResult.WithPunish(_chargeHitPunishSeconds);
                 default:
                     return PatternResult.Default;
