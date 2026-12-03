@@ -9,6 +9,14 @@ public class EnemyState : MonoBehaviour, IDamageable
 
     public float deathDelay = 2.0f; // 2초 뒤 오브젝트 삭제되도록 변수 추가
 
+    [Tooltip("(BUG-058) On = 죽으면 시체가 바닥까지 떨어진 뒤 사라짐 (공격·플레이어·적과는 안 부딪힘). Off = 예전처럼 죽은 자리에 고정")]
+    [SerializeField] private bool fallToGroundOnDeath = true;
+
+    // 시체 루트를 옮길 레이어: 플레이어 공격 판정(enemy·enemyBullet 마스크)·기본 Raycast 에 안 잡힌다
+    private const string CorpseLayerName = "Ignore Raycast";
+    // 시체가 몸으로 밀거나 막지 않을 레이어 (바닥·벽만 남긴다)
+    private static readonly string[] CorpseIgnoredLayers = { "player", "enemy", "enemyBullet" };
+
     protected EnemyBTController BTController;
     protected EnemyCombat Combat;
 
@@ -59,16 +67,43 @@ public class EnemyState : MonoBehaviour, IDamageable
         }
 
         Collider2D col = GetComponent<Collider2D>();
-        if (col != null) col.enabled = false;
-
         Rigidbody2D rb = GetComponent<Rigidbody2D>();
-        if (rb != null) rb.simulated = false;
+        if (fallToGroundOnDeath && col != null && rb != null && rb.bodyType == RigidbodyType2D.Dynamic)
+        {
+            BecomeFallingCorpse(col, rb);
+        }
+        else
+        {
+            if (col != null) col.enabled = false;
+            if (rb != null) rb.simulated = false;
+        }
 
         // 2. 이벤트를 발생시켜 방(Room) 등 시스템에 사망 사실을 즉시 알립니다.
         OnDeath?.Invoke(this);
 
         // 3. 바로 꺼버리지 않고 2초(deathDelay)를 기다리는 코루틴을 실행합니다.
         StartCoroutine(DeactivateAfterDelay());
+    }
+
+    /// <summary>
+    /// (BUG-058) 예전엔 콜라이더를 끄고 물리를 멈춰(simulated = false) 공중(턱에서 떨어지는 중·등장 낙하 중)에서 죽으면
+    /// 시체가 그 자리에 떠 있었다. 물리는 그대로 두고 바닥·벽과만 부딪히게 해서 떨어지게 한다.
+    /// 루트는 공격 판정에서 빠지도록 레이어를 옮긴다 (콜라이더가 켜져 있으면 죽은 몸에 일섬이 맞아 히트스톱이 걸리므로).
+    /// </summary>
+    private void BecomeFallingCorpse(Collider2D col, Rigidbody2D rb)
+    {
+        int corpseLayer = LayerMask.NameToLayer(CorpseLayerName);
+        if (corpseLayer < 0)
+        {
+            Debug.LogWarning($"[EnemyState] '{CorpseLayerName}' 레이어가 없어 시체를 그 자리에 고정합니다.", this);
+            col.enabled = false;
+            rb.simulated = false;
+            return;
+        }
+
+        gameObject.layer = corpseLayer;
+        col.excludeLayers = col.excludeLayers | LayerMask.GetMask(CorpseIgnoredLayers);
+        rb.linearVelocity = new Vector2(0f, Mathf.Min(rb.linearVelocity.y, 0f)); // 옆으로 미끄러지거나 위로 솟지 않게
     }
 
     protected virtual IEnumerator DeactivateAfterDelay()
