@@ -538,13 +538,16 @@ public partial class PlayerDash : MonoBehaviour
 
         var targets = hit.GetComponents<IDamageable>();
         bool wasDead = IsAnyDead(targets);
+        // 게이지는 적(enemy 레이어)만. 탄환 등은 제외
+        // 레이어는 데미지 전에 확인: 이번 타격으로 죽으면 EnemyState.Die(BUG-058)가 시체 레이어(Ignore Raycast)로 바꿔서
+        // 데미지 뒤에 보면 적이 아닌 것으로 판정돼 처치 시 게이지가 전혀 차지 않았음
+        bool isEnemy = ((1 << hit.gameObject.layer) & enemyLayer) != 0;
 
         float damage = state.damage * dashDamage;
         ApplyDamage(hit, damage);
         Debug.Log($"대쉬 공격 적중: {hit.name}");
 
-        // 게이지는 적(enemy 레이어)만. 탄환 등은 제외
-        if (!wasDead && ((1 << hit.gameObject.layer) & enemyLayer) != 0)
+        if (!wasDead && isEnemy)
         {
             GameObject owner = EnemyOwner(hit);
             // 타격: 이번 대쉬에서 이 적을 처음 맞혔을 때만
