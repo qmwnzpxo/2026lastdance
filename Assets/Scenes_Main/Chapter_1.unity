@@ -234154,7 +234154,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 10.07, y: 54.04}
+  m_Size: {x: 10.07, y: 174.8}
   m_EdgeRadius: 0
 --- !u!212 &955219167
 SpriteRenderer:
@@ -313495,9 +313495,9 @@ Transform:
   m_GameObject: {fileID: 1277860813}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 283.47, y: 12.2, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
+  m_LocalPosition: {x: 283.47, y: 11, z: 0}
+  m_LocalScale: {x: 0.25, y: 0.25, z: 0.25}
+  m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 408351650}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -313545,7 +313545,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 12, y: 10}
+  m_Size: {x: 48.68, y: 40.6}
   m_EdgeRadius: 0
 --- !u!114 &1277860816
 MonoBehaviour:
@@ -313561,7 +313561,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   descriptionObject: {fileID: 1645099792}
   moveToTriggerPosition: 1
-  positionOffset: {x: 0, y: 3.5, z: 0}
+  positionOffset: {x: 0, y: 5, z: 0}
 --- !u!212 &1277860817
 SpriteRenderer:
   m_ObjectHideFlags: 0
