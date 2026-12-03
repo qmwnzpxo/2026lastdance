@@ -165,7 +165,7 @@ public class HowitzerCannonball : MonoBehaviour
             return;
         }
 
-        _glowTime += UnMachine.Boss.BossTime.DeltaTime;
+        _glowTime += UnMachine.Boss.BossTime.DeltaTimeIgnoringHitstop;
         _airBurstGlow.sprite = _bodySprite.sprite; // 애니메이션되는 스프라이트도 따라감
         _airBurstGlow.flipX = _bodySprite.flipX;
         _airBurstGlow.flipY = _bodySprite.flipY;
@@ -265,7 +265,7 @@ public class HowitzerCannonball : MonoBehaviour
 
         while (Vector2.Distance(transform.position, targetHeight) > 0.1f)
         {
-            transform.position = Vector3.MoveTowards(transform.position, targetHeight, riseSpeed * UnMachine.Boss.BossTime.DeltaTime);
+            transform.position = Vector3.MoveTowards(transform.position, targetHeight, riseSpeed * UnMachine.Boss.BossTime.DeltaTimeIgnoringHitstop);
             yield return null;
         }
 
@@ -326,7 +326,7 @@ public class HowitzerCannonball : MonoBehaviour
             while (transform.position.y > burstY && elapsedTime < duration)
             {
                 Vector3 prevPos = transform.position;
-                elapsedTime += UnMachine.Boss.BossTime.DeltaTime;
+                elapsedTime += UnMachine.Boss.BossTime.DeltaTimeIgnoringHitstop;
                 float t = elapsedTime / duration;
 
                 // 포물선 궤적 계산
@@ -350,7 +350,7 @@ public class HowitzerCannonball : MonoBehaviour
             while (Vector2.Distance(transform.position, fallTarget) > 0.1f && elapsedTime < duration)
             {
                 Vector3 prevPos = transform.position;
-                elapsedTime += UnMachine.Boss.BossTime.DeltaTime;
+                elapsedTime += UnMachine.Boss.BossTime.DeltaTimeIgnoringHitstop;
                 float t = elapsedTime / duration;
 
                 // 포물선 궤적 계산
@@ -376,7 +376,7 @@ public class HowitzerCannonball : MonoBehaviour
             while (Vector2.Distance(transform.position, fallTarget) > 0.1f && elapsedTime < duration)
             {
                 Vector3 prevPos = transform.position;
-                elapsedTime += UnMachine.Boss.BossTime.DeltaTime;
+                elapsedTime += UnMachine.Boss.BossTime.DeltaTimeIgnoringHitstop;
                 float t = elapsedTime / duration;
 
                 // 포물선 궤적 계산

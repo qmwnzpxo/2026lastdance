@@ -168,6 +168,10 @@ public class BossController : MonoBehaviour, IDamageable
     [SerializeField] private bool _skipIntroOnRestart = true;
     [Tooltip("컷씬을 건너뛴 재시작에서 전투 시작까지 대기 (초, 그동안 보스 무적). 0 = 바로 시작. 〔임시값〕")]
     [SerializeField, Min(0f)] private float _restartBattleDelaySeconds = 1f;
+    [Tooltip("(BUG-019) On = 재시작 후 첫 공격에서 돌진 계열(P2·C1·C4) 제외. 스폰(왼쪽 벽 앞)에서 바로 돌진에 깔리는 것 방지")]
+    [SerializeField] private bool _noChargeFirstAfterRestart = true;
+    [Tooltip("(BUG-025) On = 보스 처치(클리어) 때 구역 저장 초기화 → 메인 Continue 비활성. Off = 저장이 보스 씬에 남음(Continue → 보스전)")]
+    [SerializeField] private bool _clearSectionSaveOnClear = true;
 
     private UnMachine.Boss.BossBattleRestart _battleRestart;
 
@@ -378,6 +382,9 @@ public class BossController : MonoBehaviour, IDamageable
 
         if (currentState != BossState.Appearing)
             return; // 대기 중 사망 (테스트 패널 즉시 사망)
+
+        if (_noChargeFirstAfterRestart && _isFlowV2Active && _flowDriver != null)
+            _flowDriver.SuppressChargeOnNextPick(); // (BUG-019) FinishAppearing → 첫 선택 전에 걸어 둔다
 
         FinishAppearing();
     }
@@ -2028,11 +2035,31 @@ public class BossController : MonoBehaviour, IDamageable
 
 
     /// <summary>
+    /// (BUG-025) 보스 처치 = 챕터 클리어 → 구역 저장을 지운다. 지우지 않으면 사망 컷씬은 저장 대상이 아니라
+    /// 저장이 이 보스 씬에 남아 메인 Continue 가 보스전부터 다시 시작했다 (현민 결정 2026-12-03: 클리어 뒤 Continue 비활성).
+    /// 실제 보스 씬(v2 + Build Settings 에 있는 씬)에서만 — 테스트 씬에서 개발용 저장을 지우지 않게.
+    /// </summary>
+    private void ClearSectionSaveOnClear()
+    {
+        if (!_clearSectionSaveOnClear || !_isFlowV2Active)
+            return;
+
+        if (!Application.CanStreamedLevelBeLoaded(gameObject.scene.path))
+            return;
+
+        // ★ [현민(LHM) 작업 · 외부 스크립트] CSH/SectionSave.Clear — 공개 API 호출만 (원본 수정 없음)
+        SectionSave.Clear();
+        GameLog.Info("[Boss] 클리어 → 구역 저장 초기화 (Continue 비활성)", this);
+    }
+
+    /// <summary>
     /// Dead 상태 - 사망 처리
     /// </summary>
     private IEnumerator DeadState()
     {
         Debug.Log("[Boss] 보스 사망 상태 진입 - 오브젝트 정리 시작");
+
+        ClearSectionSaveOnClear();
 
         // 1. 모든 공격 코루틴 및 물리 이동/Facing 고정 강제 중단
         if (attackPatterns != null)

@@ -110,6 +110,7 @@ namespace UnMachine.Boss
         private ulong _randomAtPatternBegin; // 현재 단위를 고른 시점의 BossRandom 상태
         private Vector3 _unitStartPosition;  // 현재 단위를 고른 시점의 보스 위치 (되감으면 예고부터 다시 하므로 여기서 시작)
         private bool _hasUnitStartPosition;
+        private bool _isChargeSuppressedOnNextPick; // (BUG-019) 다음 선택 1회 돌진 계열 제외
 
         /// <summary>참조·설정이 정상이고 컴포넌트가 켜져 있어 루프를 맡을 수 있는지. BossController.Start 에서 확인한다.</summary>
         public bool IsReady => isActiveAndEnabled && _registry != null;
@@ -635,7 +636,27 @@ namespace UnMachine.Boss
                 return false;
             }
 
+            if (_isChargeSuppressedOnNextPick && IsChargeUnit(unit))
+            {
+                return false; // (BUG-019) 재시작 직후 첫 선택
+            }
+
             return unit != SelectionUnit.P6 || _boss.GetActiveDroneCount() < _maxActiveDrones;
+        }
+
+        /// <summary>돌진으로 시작하는 단위 (P2, C1 = P2→P3). C4 는 곡사 뒤 돌진이라 바로 덮치진 않지만 같은 이유로 제외.</summary>
+        private static bool IsChargeUnit(SelectionUnit unit)
+        {
+            return unit == SelectionUnit.P2 || unit == SelectionUnit.C1 || unit == SelectionUnit.C4;
+        }
+
+        /// <summary>
+        /// (BUG-019) 다음 단위 선택 1회만 돌진 계열(P2·C1·C4)을 뺀다. 사망 재시작은 컷씬 없이 1초 뒤 바로 전투라,
+        /// 왼쪽 벽 앞(스폰)에 선 플레이어에게 원거리 최다 가중치인 돌진이 첫 공격으로 자주 나와 "시작하자마자 돌진"으로 보였다.
+        /// </summary>
+        public void SuppressChargeOnNextPick()
+        {
+            _isChargeSuppressedOnNextPick = true;
         }
 
         /// <summary>플레이어와의 x 거리로 구간·체류 시간 갱신. 플레이어가 없으면 그대로 둔다.</summary>
@@ -668,7 +689,14 @@ namespace UnMachine.Boss
             // 플레이어를 못 찾으면 중거리·체류 0 으로 고른다.
             DistanceBand band = _bandTracker.HasBand ? _bandTracker.Band : DistanceBand.Mid;
             float dwell = _bandTracker.HasBand ? _bandTracker.DwellSeconds : 0f;
-            return _selector.TrySelect(_machine.Phase, band, dwell, out unit);
+            bool isSelected = _selector.TrySelect(_machine.Phase, band, dwell, out unit);
+            if (_isChargeSuppressedOnNextPick)
+            {
+                _isChargeSuppressedOnNextPick = false; // 1회만 (고른 뒤 registry 확인 전에 풀어도 고른 단위는 돌진이 아님)
+                GameLog.Info($"[BossFlowDriver] 재시작 첫 선택: 돌진 계열 제외 → {(isSelected ? unit.ToString() : "실패")}", this);
+            }
+
+            return isSelected;
         }
 
         private void OnStateChanged(BossFlowState previous, BossFlowState current)
