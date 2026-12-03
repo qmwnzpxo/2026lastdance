@@ -643,7 +643,7 @@ GameObject:
   m_Component:
   - component: {fileID: 419350505}
   - component: {fileID: 419350506}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: block (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5274,7 +5274,7 @@ GameObject:
   m_Component:
   - component: {fileID: 610803851}
   - component: {fileID: 610803852}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: block
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -11739,7 +11739,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1443927398}
   - component: {fileID: 1443927399}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: block (2)
   m_TagString: Untagged
   m_Icon: {fileID: 0}

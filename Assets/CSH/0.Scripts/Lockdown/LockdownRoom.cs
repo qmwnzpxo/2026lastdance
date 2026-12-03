@@ -57,7 +57,22 @@ public class LockdownRoom : MonoBehaviour
     {
         _cameraFollow = Camera.main.transform.parent.GetComponent<CameraFollow>();
         PreDeactivateEnemies();
+        ApplyGateLayer();
         SetGatesActive(false);
+    }
+
+    // 대시(핑크·초록·파랑·낙하)는 이동 경로를 ground 레이어로만 막는다.
+    // 게이트가 Default 레이어에 있으면 대시가 그대로 뚫고 지나가므로 ground로 맞춘다.
+    private void ApplyGateLayer()
+    {
+        int groundLayer = LayerMask.NameToLayer("ground");
+        if (groundLayer < 0 || _gates == null) return;
+        foreach (var gate in _gates)
+        {
+            if (gate == null) continue;
+            gate.gameObject.layer = groundLayer;
+            gate.isTrigger = false;
+        }
     }
 
     // 트리거 작동시 락다운 시작
