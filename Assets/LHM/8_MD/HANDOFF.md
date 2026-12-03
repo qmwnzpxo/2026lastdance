@@ -16,6 +16,35 @@
 
 ---
 
+## ✨ 12/03: ESC 일시정지 메뉴 + 메인 설정 해상도 항목 제거 (현민 요청 2026-12-03, 기준 커밋 `730305b`) — 🎮 현민 확인 대기
+
+- **동작:** 게임 씬(메인·로딩 제외)이 열릴 때 `[PauseMenu]` 가 자동 생성(씬 배치·프리팹 없음, 씬과 함께 사라짐, DontDestroyOnLoad 아님). ESC → 메뉴: **계속하기 / 설정 / 메인화면으로** (현민 결정: 설정 = 볼륨 4개 + 달리기 토글, 메인 이동은 확인 창)
+  - 멈춤: `Time.timeScale` 0 (물리·애니·보스 GameClock·코루틴·UniTask 지연) + `CustomTimeManager.RequestAll(0)` (unscaled 기준인 플레이어·적 로직) + `PlayerInputLock` + `AudioListener.pause` + 커서 표시. 계속하기 때 전부 원래대로
+  - ESC: 메뉴에서 = 뒤로(확인·설정 → 메인 페이지, 메인 페이지 → 계속하기). **대화 중·보스 등장 컷씬 중엔 안 열림**(원래 건너뛰기), 사망·씬 전환 중·대시/빨강 칩 중에도 안 열림 (입력 잠금이 걸리면 CSH `PlayerDash` 가 대시·기록을 취소하므로)
+  - 설정: 메인 설정과 **같은 저장 키**(`Slider_MasterVolume`·`Slider_MusicVolume`·`Slider_SFXVolume`·`Slider_UIVolume`, `Option_ToggleRun`)·같은 Heat `_Mixer` 파라미터·같은 dB 변환 → 양쪽 값 일치. 믹서는 씬 AudioSource 출력 그룹에서 찾음
+  - 메인으로: 확인 창(기본 선택 = 취소) → 시간 되돌린 뒤 `SceneLoader.LoadScene("Main")`. 마지막 구역 저장 이후 진행은 사라짐(안내 문구)
+  - 화면: HUD 와 같은 UI v5 색·폰트, 왼쪽 정렬 큰 제목 + 노란 띠, 선택 버튼만 노란 띠·밝은 글자·오른쪽 밀림. 키보드(방향키·Enter)·마우스 둘 다. 씬에 EventSystem 이 없으면 메뉴 밑에 만듦
+- **새 파일:** `LHM/0_Script/UI/PauseMenu/` `PauseMenu.cs`(생성·ESC·멈춤/재개·메인 이동), `PauseMenuView.cs`(화면), `PauseMenuButton.cs`(버튼 강조), `PauseAudioSettings.cs`(볼륨 저장·적용) — `.meta` 는 Unity 가 생성
+- **정적 점검:** 임시 프로젝트로 Assets 런타임 스크립트 전체(405개) 컴파일 → 에러 0
+- **자동 테스트 (Claude batchmode, 현민 지시 "테스트 해봐", 격리 복사본·제품명 `UmTest1203` 로 세이브·PlayerPrefs 분리, `UmPauseTest` 는 복사본에만, 31초):** 메뉴 기능 **전 항목 통과** — ESC 키 입력은 흉내 못 해 `Pause`/`Resume`/`Back`/`OpenSettings`/`GoToMain` 을 직접 호출
+  - 보스 씬·챕터1 모두 `[PauseMenu]` 자동 생성, EventSystem 없던 보스 씬엔 메뉴가 만듦, 믹서 `_Mixer` 찾음
+  - 안 열림: 등장 컷씬·대시·빨강 칩 기록·사망 중 / 열림: 전투 중
+  - 돌진 중 일시정지: timeScale 0·적 0·플레이어 0·소리 정지·입력 잠금, 1.5초 동안 돌진하던 보스·떨어지던 플레이어 이동 0.0000·상태 그대로, 첫 선택 = 계속하기 → 계속하기 뒤 전부 1·다시 움직임 (보스 x 12→13, 플레이어 y 0.78→-2.88)
+  - 상승 중 로켓 1초 이동 0 / 챕터1 순찰 중 적 28명 1.2초 이동 0 → 계속하기 뒤 다시 움직임
+  - 설정: 슬라이더 4·토글 1, 음악 0.5 → 저장 0.50·믹서 -6.02dB, 0 → -80dB, 달리기 토글 → `RunSettings` 반영, 뒤로 → 메인 페이지(멈춘 채) → 뒤로 → 계속하기
+  - 메인으로: 확인 창 기본 선택 = 취소, 취소 → 메뉴, 확인 → 시간·소리·입력 복구 → Main 도착, Main 엔 메뉴 없음·timeScale 1
+  - Console 에러 776개는 **전부 Main 씬 Heat `RectDepth.Update` 의 `Mouse.current` null** (batchmode 엔 마우스 장치 없음) → 메뉴와 무관, 실제 플레이에선 안 남 (메인 도착 뒤에만 발생)
+  - 한계: 화면 모양·글자 배치·마우스 클릭/키보드 이동은 눈으로 확인 필요
+- **리스크:** 레거시 `Input` 을 직접 읽는 다른 스크립트는 일시정지 중에도 키를 받음 (예: `PlayerState` B 칩 전환, NPC·머더보드 F 상호작용) → 메뉴 중 누르면 반응할 수 있음. 볼륨은 씬에 믹서 출력 AudioSource 가 없으면 저장만(경고 로그)
+- **해상도 항목 제거 — 에디터 작업 (현민, Main 씬):** 코드상 해상도를 바꾸는 곳은 메인 설정의 Heat `GraphicsManager` 해상도 드롭다운뿐 (저장·켜질 때 자동 적용은 꺼져 있어 고를 때만 바뀜)
+  1. `Scenes_Main/Main` 열기 → Hierarchy 검색창에 `Resolution` → 설정 패널 안의 `Resolution` 항목(Settings Element (Dropdown Alt)) 선택 → Delete
+  2. (자동) `Graphics Manager` 의 `Resolution Dropdown` 칸이 비면 시작 때 해상도 목록을 안 만듦 — 따로 할 것 없음
+  3. Ctrl+S → Play 해서 설정 화면에 해상도 줄이 없고 나머지 항목 정렬이 괜찮은지
+- **확인할 것:** ① 챕터1·보스에서 ESC → 플레이어·적·보스·탄·소리 모두 멈춤, 계속하기 → 이어서 진행 ② 설정에서 볼륨 바꾸면 바로 들리는 크기 변화(계속하기 뒤), 메인 설정 화면에도 같은 값 ③ 메인화면으로 → 확인 창 → 메인 / 취소 → 메뉴로 ④ 대화 중 ESC = 대화 스킵, 보스 등장 컷씬 중 ESC = 컷씬 스킵(메뉴 안 뜸)
+- **커밋 제안:** `[feat] ESC 일시정지 메뉴 (계속하기·설정·메인화면으로)` — 위 4파일 + `.meta` 4개 + `HANDOFF.md` / 에디터 작업 뒤 `[asset] 메인 설정에서 해상도 항목 제거` — `Main.unity`
+
+---
+
 ## 🧪 12/03: 전체 자동 테스트 (현민 지시 "테스트 해봐", 기준 커밋 `730305b` + 작업 트리 HANDOFF 만) — 실패 0
 
 - **방식:** Claude batchmode, 격리 복사본·제품명 `UmTest1203` 세이브 분리 → 원본 프로젝트·원본 세이브 미사용. 테스트 스크립트 `UmAllTest`·`Um058Test` 는 복사본에만. 현재 코드(12/03 보스 수정·058·벽 씬 `9d301e7`·CSH 대시 `5c84c5c`) 기준
